@@ -1,9 +1,7 @@
-import os
 import re
 import time
 import socket
 import docker
-import sys
 from typing import Optional, List, Dict, Any
 from docker.models.containers import Container
 from docker.errors import DockerException, NotFound
@@ -21,6 +19,14 @@ _REAPABLE = (
     "hydra", "medusa", "ncrack", "patator", "sqlmap", "ffuf", "dirb",
     "gobuster", "feroxbuster", "wfuzz", "naabu", "masscan", "nuclei",
 )
+
+
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_+][A-Za-z0-9_.+-]{0,63}")
+
+
+def is_tool_name(name) -> bool:
+    """A tool name: letters, digits, « _ . + - », not starting with « - » or « . », at most 64 characters."""
+    return isinstance(name, str) and _TOOL_NAME.fullmatch(name) is not None
 
 
 class DarkmoonDockerClient:
@@ -271,7 +277,13 @@ class DarkmoonDockerClient:
             pass  # best effort: never let cleanup mask the timeout itself
 
     def check_tool_available(self, tool_name: str) -> bool:
-        result = self.execute_command(f"which {tool_name}", timeout=5)
+        # The name is DATA, never shell text: validated to the tool-name charset, then passed as a positional
+        # argument (« $1 ») of a fixed script, so « x; id » or « $(…) » can never run (it used to be « which {name} »
+        # through bash -c).
+        if not is_tool_name(tool_name):
+            return False
+        result = self.execute_command(["bash", "-c", 'command -v -- "$1" >/dev/null 2>&1', "check_tool", tool_name],
+                                      timeout=5)
         return result.success
 
     def check_tools_bulk(self, tools: List[str]) -> Dict[str, bool]:

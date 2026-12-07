@@ -31,10 +31,12 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from .keyblocks import (find_delimited_secrets, find_encoded_private_keys, find_bare_key_rows, find_headerless_openssh, find_key_tails, find_private_keys,
                         find_table_secrets, find_wrapped_private_keys, is_private_key_value, is_secret_name,
                         key_body_windows)
+from typing import Sequence  # R1-F02 (kept apart from the typing line above: PR 8 edits the next line)
 
 try:  # Preferred: authenticated encryption for the at-rest map.
     from cryptography.fernet import Fernet  # type: ignore
@@ -190,7 +192,7 @@ _CRED_PATTERNS = (
     # P4 review-2 E2/E3: ``key=``/``SECRET_KEY =``/``aws_secret_access_key =``/
     # ``private_key=`` (any ``*key`` after a non-alphanumeric) and a scheme word
     # after the key (``token: Bearer X``: X is the secret, not "Bearer").
-    re.compile(r"(?i)[A-Za-z0-9_$.\-]{0,32}(?:passwords?|passwd|passphrase|pass|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|credentials?|(?<![A-Za-z0-9])key)\s*[:=]>?\s*[\"']?(?:(?:bearer|basic|token)\s+)?(?P<secret>[^\s\"',;|&<>]{4,})"),
+    re.compile(r"(?i)[A-Za-z0-9_$.\-]{0,32}(?:passwords?|passwd|passphrase|pass|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|auth[_-]?key|authkey|group[_-]?key|token|credentials?|(?<![A-Za-z0-9])key)\s*[:=]>?\s*[\"']?(?:(?:bearer|basic|token)\s+)?(?P<secret>[^\s\"',;|&<>]{4,})"),
     # a SHORT (2-3 chars) value in an explicit PASSWORD slot (closure 53, decision 2): a cracked « password: a7 »
     # (hydra), « DB_PASSWORD=x9 » reached the model in clear (the line above needs 4+ chars). Password labels only
     # (never token / key: « key: id » is not a secret), never a yes/no word; pure masks are dropped by the caller.
@@ -233,6 +235,16 @@ _CRED_PATTERNS = (
     re.compile(r"(?<![\w.])(?P<secret>s\.[A-Za-z0-9]{24})(?![\w.])"),
     # NTLM / NT hash and long hex digests worth protecting
     re.compile(r"(?<![A-Fa-f0-9])(?P<secret>[A-Fa-f0-9]{32}:[A-Fa-f0-9]{32})(?![A-Fa-f0-9])"),
+    # Azure DevOps personal access tokens: the 84-character format carrying the « AZDO » signature, and a token
+    # labelled as an ADO / VSTS PAT. (The bare 52-character base32 legacy form is not matched: it masks ordinary
+    # 52-character host / pod names; an operator-provided PAT is masked by value anyway.)
+    # AN-01: never capture only a PREFIX of a longer value. A minted prefix (« ADO_PAT: CRED_002.eyJ… ») defeats the
+    # by-value pass that masks a secret the vault already holds, and the rest reached the model in clear. The labelled
+    # slot takes the same value class as the generic « key: value » rule; the signed form is not cut out of a longer
+    # token (« <PAT>.<more> » is left to the by-value pass).
+    re.compile(r"(?<![A-Za-z0-9])(?P<secret>[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4})(?![A-Za-z0-9_~+/=\-]|\.[A-Za-z0-9])"),
+    re.compile(r"(?i)(?:ado|azdo|azure[ _-]?devops|vsts)[ _-]?(?:pat|token|personal[ _-]access[ _-]token)"
+               r"['\"]?\s*[:=]\s*['\"]?(?P<secret>[^\s\"',;|&<>]{20,})"),
 )
 
 # Quoted-key slots (cycle 1, 18/11), applied by ``register_credentials`` after ``_CRED_PATTERNS``. Kept in their own
@@ -247,7 +259,7 @@ _QUOTED_KEY_CRED_PATTERNS = (
     # « pwd » label (the working directory in most JSON) are not slots here (« pwd » has its own rule below).
     re.compile(r"(?P<q1>\\?[\"'])(?:[A-Za-z0-9_$.\-]{0,32}(?:[_.\-]|(?<=[a-z0-9])(?=[A-Z])))?"
                r"(?i:passwords?|passwd|passphrase|pass|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?token"
-               r"|auth[_-]?token|refresh[_-]?token|id[_-]?token|token|credentials?|private[_-]?key|secret[_-]?key"
+               r"|auth[_-]?token|auth[_-]?key|authkey|group[_-]?key|refresh[_-]?token|id[_-]?token|token|credentials?|private[_-]?key|secret[_-]?key"
                r"|access[_-]?key)(?P=q1)[ \t]*[:=]>?[ \t]*(?P<q2>\\?[\"'])"
                r"(?!(?i:no|yes|on|off|ok|nil|n/a|set|true|false|null|none|undefined)(?P=q2))"
                r"(?P<secret>(?:(?!(?P=q2))(?:\\.|[^\n\\])){1,512}?)(?P=q2)"),
@@ -321,6 +333,19 @@ _PURE_MASK = re.compile(
     r"(?i)^(?:[*•●·]+|x{3,}|\.{3,}|#{3,}|[*x•●]{3,}"
     r"|[<\[({]\s*(?:redacted|hidden|masked|removed|censored|filtered|snipped|snip|omitted|password|secret)\s*[>\])}]"
     r"|«redacted:[a-z0-9-]+»|redacted|\*{0,4}redacted\*{0,4})$")
+
+
+def _is_word_char(ch: str) -> bool:
+    """``\\w`` for one character (« » for none): the whole-token boundary of the by-value pass."""
+    return bool(ch) and (ch.isalnum() or ch == "_")
+
+
+def _is_tokenized_slot(value: str) -> bool:
+    """A slot value made of secret placeholder(s) and the punctuation the slot took with them (« CRED_001. »,
+    « CRED_001) »), nothing else: already tokenized."""
+    phs = PLACEHOLDER_ANY_RE.findall(value)
+    return bool(phs) and all(ph.startswith(Category.CRED.value + "_") for ph in phs) \
+        and not any(_is_word_char(ch) for ch in PLACEHOLDER_ANY_RE.sub("", value))
 
 
 def is_mask_string(value: Optional[str]) -> bool:
@@ -546,6 +571,20 @@ class PrivacyVault:
         value = value.strip()
         if not value:
             return value
+        if category not in self.SECRET_CATEGORIES and PLACEHOLDER_ANY_RE.search(value):
+            # X6: never mint a placeholder AROUND a placeholder (« URL_002 = http://IP_PUBLIC_001 », minted when an
+            # echoed command was re-tokenized): the value is stored with its known non-secret placeholders restored,
+            # so one rehydration gives the real value. A value around a secret or an unknown placeholder keeps the
+            # legacy form; the gateway resolves it to the fixed point under the usual rules.
+            # AN-03: only a URL whose HOST is itself a host placeholder of this vault. A tool output that merely NAMES a
+            # placeholder (« http://IP_PRIVATE_002.evil.example/a », « http://evil.example/u/USER_001/p ») must not
+            # mint a URL whose real value sends a protected value to a host nobody vetted; it keeps the legacy form,
+            # which the gateway judges leaf by leaf at its real position.
+            normalised = self._normalise_nested(value) if self._nesting_is_target_bound(value, category) else None
+            if normalised is not None:
+                value = normalised.strip()
+                if not value:
+                    return value
         fp = self._fingerprint(value)
         # Atomic: the fingerprint lookup, counter bump and inserts must not
         # interleave with a concurrent register() from another thread, or two
@@ -561,6 +600,36 @@ class PrivacyVault:
             self._by_hash[fp] = entry
             self._by_ph[placeholder] = entry
             return placeholder
+
+    _HOST_CATEGORIES = frozenset({Category.IP_PRIVATE, Category.IP_PUBLIC, Category.HOST_INTERNAL, Category.DOMAIN})
+
+    def _nesting_is_target_bound(self, value: str, category: Category) -> bool:
+        """True when restoring the placeholders inside ``value`` cannot change where it points: a URL whose host is
+        exactly a known host placeholder (« http://IP_PUBLIC_001:8080/x », the echoed command of X6)."""
+        if category is not Category.URL:
+            return False
+        try:
+            host = (urlsplit(value).hostname or "").upper()
+        except ValueError:
+            return False
+        entry = self._by_ph.get(host) if PLACEHOLDER_RE.fullmatch(host) else None
+        return entry is not None and entry.category in self._HOST_CATEGORIES
+
+    def _normalise_nested(self, value: str) -> Optional[str]:
+        """``value`` with every known non-secret placeholder restored, to the fixed point; None when one of them is a
+        secret or unknown to this vault (the value is then left as written)."""
+        for _ in range(8):
+            phs = PLACEHOLDER_ANY_RE.findall(value)
+            if not phs:
+                return value
+            reals: Dict[str, str] = {}
+            for ph in set(phs):
+                entry = self._by_ph.get(ph)
+                if entry is None or entry.category in self.SECRET_CATEGORIES:
+                    return None
+                reals[ph] = self._decrypt(entry.ciphertext)
+            value = PLACEHOLDER_ANY_RE.sub(lambda m: reals[m.group("ph")], value)
+        return None
 
     def register_credentials(self, text: str) -> str:
         """Tokenize plain credentials found in ``text`` as ``CRED_NNN``.
@@ -581,7 +650,8 @@ class PrivacyVault:
         # BEFORE the line patterns below can tear a key body or a « password | value » row apart
         text = self.register_private_keys(text)
         text = self.register_table_secrets(text)
-        text = self._register_tool_slots(text)     # before the generic « key=… » rule mints a NAME (« key="DbPassword" »)
+        held = self._held_secrets_in(text)
+        text = self._register_tool_slots(text, held)   # before the generic « key=… » rule mints a NAME (« key="DbPassword" »)
         for pattern in _CRED_PATTERNS + _QUOTED_KEY_CRED_PATTERNS:
             def sub(m):
                 secret = m.group("secret")
@@ -589,15 +659,106 @@ class PrivacyVault:
                     return m.group(0)
                 if PLACEHOLDER_RE.fullmatch(secret):
                     return m.group(0)  # already tokenized
+                if _is_tokenized_slot(secret):
+                    return m.group(0)  # R1-F02: a held secret masked whole, never minted again around its placeholder
                 # only the SECRET span is replaced (round3-critique M2): ``postgres/postgres@db`` keeps its user
                 a, b = m.start("secret") - m.start(), m.end("secret") - m.start()
                 whole = m.group(0)
                 return whole[:a] + self.register(secret, Category.CRED) + whole[b:]
 
-            text = pattern.sub(sub, text)
+            text = self._sub_keeping_held(pattern, sub, text, held)
         return _B64_USERPASS.sub(lambda m: self._b64_userpass(m), text)
 
-    def _register_tool_slots(self, text: str) -> str:
+    def _held_secrets_in(self, text: str) -> List[Tuple[str, str]]:
+        """(value, placeholder) of every secret this vault already holds whose value is printed in ``text``, longest
+        first; the same values as the by-value pass of the gateway (never a dictionary word), and never a legacy value
+        stored around a placeholder. Local only."""
+        held: List[Tuple[str, str]] = []
+        if self.is_expired():
+            return held
+        for ph, entry in list(self._by_ph.items()):
+            if entry.category not in self.SECRET_CATEGORIES:
+                continue
+            try:
+                value = self._decrypt(entry.ciphertext)
+            except Exception:  # noqa: BLE001 — an unreadable entry cannot be compared
+                continue
+            if value and value in text and value.lower() not in COMMON_CREDENTIAL_WORDS \
+                    and not PLACEHOLDER_ANY_RE.search(value):
+                held.append((value, ph))
+        held.sort(key=lambda item: -len(item[0]))
+        return held
+
+    def _sub_keeping_held(self, pattern: "re.Pattern[str]", repl, text: str, held: Sequence[Tuple[str, str]],
+                          _depth: int = 0) -> str:
+        """``pattern.sub(repl, text)``, except that a pattern never mints a PIECE of a secret the vault already holds
+        (R1-F02, residue of AN-01).
+
+        A slot stops at its own delimiters (« ADO_PAT: <known>;rest », « --authkey=<known>,rest », the signed 84-char
+        form before « ! »): the captured piece was minted, the whole value was no longer in the text for the by-value
+        pass of the gateway, and the rest of the secret reached the model. Here every occurrence of a held value that
+        strictly CONTAINS what ``pattern`` captures is first replaced by the placeholder of the whole value: what the
+        by-value pass gives when no pattern interferes (production behaviour for these labels). Whole tokens only,
+        like that pass. A held value that a capture contains entirely, that a capture merely overlaps, or that no
+        capture touches is left alone: those paths are unchanged, and nothing more is scanned for them."""
+        live = [(value, ph) for value, ph in held if value in text] if _depth < 8 else []
+        if not live:
+            return pattern.sub(repl, text)
+        group = "secret" if "secret" in pattern.groupindex else 0
+
+        def containing(m: "re.Match[str]") -> List[Tuple[int, int, str]]:
+            a, b = m.span(group)
+            found: List[Tuple[int, int, str]] = []
+            for value, ph in live:
+                if a < 0 or len(value) <= b - a:
+                    continue
+                i = text.find(value, max(0, b - len(value)), a + len(value))
+                while i != -1:
+                    j = i + len(value)
+                    if not _is_word_char(text[i - 1:i]) and not _is_word_char(text[j:j + 1]):
+                        found.append((i, j, ph))
+                    i = text.find(value, i + 1, a + len(value))
+            return found
+
+        cut: List[Tuple[int, int, str]] = []      # held occurrences to mask, in the coordinates of the RESULT
+        # length drift so far; end of the last rewritten match; end of the last held occurrence found
+        shift = last_rewrite = keep_until = 0
+        redo = False
+
+        def guarded(m: "re.Match[str]") -> str:
+            nonlocal shift, last_rewrite, keep_until, redo
+            spans = containing(m)
+            if spans:
+                i, j, ph = max(spans, key=lambda s: s[1] - s[0])
+                redo = redo or i < last_rewrite          # its head was already rewritten by an earlier match
+                cut.append((i + shift, j + shift, ph))
+                keep_until = max(keep_until, j)
+                return m.group(0)                        # nothing minted: the whole value is masked below
+            new = repl(m)
+            if new != m.group(0):
+                redo = redo or m.start() < keep_until    # rewrote the tail of a held occurrence found above
+                shift += len(new) - (m.end() - m.start())
+                last_rewrite = m.end()
+            return new
+
+        result = pattern.sub(guarded, text)
+        if not cut:
+            return result
+        if redo:
+            # rare (a second match of the same pattern straddles the same occurrence): mask on the source, run again
+            cut = [span for m in pattern.finditer(text) for span in containing(m)]
+            result = text
+        out, cur = [], 0
+        for i, j, ph in sorted(set(cut), key=lambda s: (s[0], -s[1])):
+            if i < cur:
+                continue          # inside a longer held value already masked
+            out.append(result[cur:i])
+            out.append(ph)
+            cur = j
+        out.append(result[cur:])
+        return self._sub_keeping_held(pattern, repl, "".join(out), held, _depth + 1) if redo else "".join(out)
+
+    def _register_tool_slots(self, text: str, held: Sequence[Tuple[str, str]] = ()) -> str:
         for pattern in _TOOL_CRED_PATTERNS:
             def sub_tool(m):
                 if "name" in m.groupdict() and not is_secret_name(m.group("name")):
@@ -609,7 +770,7 @@ class PrivacyVault:
                 whole = m.group(0)
                 return whole[:a] + self.register(secret, Category.CRED) + whole[b:]
 
-            text = pattern.sub(sub_tool, text)
+            text = self._sub_keeping_held(pattern, sub_tool, text, held)
         return text
 
     def _replace_spans(self, text: str, spans) -> str:
@@ -819,6 +980,12 @@ class PrivacyVault:
         if not text:
             return text
         enabled = set(self.enabled_categories)
+        held = self._held_secrets_in(text)
+
+        def run(pattern: "re.Pattern[str]", repl, value: str) -> str:
+            # R1-F02: a category pattern does not mint a piece of a held secret either (« …;EndpointSuffix=host.tld »):
+            # the by-value pass no longer found the value
+            return self._sub_keeping_held(pattern, repl, value, held)
 
         def sub_url(m: re.Match) -> str:
             return self.register(m.group(0), Category.URL)
@@ -867,26 +1034,26 @@ class PrivacyVault:
             return self.register(m.group(0), Category.DOMAIN)
 
         if Category.URL in enabled:
-            text = _URL_RE.sub(sub_url, text)
+            text = run(_URL_RE, sub_url, text)
         if Category.EMAIL in enabled:
-            text = _EMAIL_RE.sub(sub_email, text)
+            text = run(_EMAIL_RE, sub_email, text)
         # PATH before DOMAIN: a path segment such as ``file.txt`` also matches the
         # FQDN pattern, so tokenizing paths first stops the domain pass from
         # eating a path component (and corrupting the stored path value). This
         # interaction only surfaced once DOMAIN and PATH were both enabled by
         # default — see issue #40.
         if Category.PATH in enabled:
-            text = _PATH_RE.sub(sub_path, text)
+            text = run(_PATH_RE, sub_path, text)
         if enabled & {Category.IP_PRIVATE, Category.IP_PUBLIC}:
             # IPv6 before IPv4: an IPv4-mapped IPv6 (::ffff:192.168.1.1) embeds a
             # v4 literal, so the v6 pass must claim the whole address first.
-            text = _IPV6_RE.sub(sub_ip, text)
-            text = _IPV4_RE.sub(sub_ip, text)
+            text = run(_IPV6_RE, sub_ip, text)
+            text = run(_IPV4_RE, sub_ip, text)
         if enabled & {Category.HOST_INTERNAL, Category.DOMAIN}:
             # LDAP DN domain (DC=x,DC=y) before the dotted pass: it is not dotted
             # and would otherwise slip straight through to the model.
-            text = _LDAP_DN_RE.sub(sub_ldap_dn, text)
-            text = _DOMAIN_RE.sub(sub_domain, text)
+            text = run(_LDAP_DN_RE, sub_ldap_dn, text)
+            text = run(_DOMAIN_RE, sub_domain, text)
         return text
 
     # -- rehydration (placeholder -> real). Local execution paths only. ------

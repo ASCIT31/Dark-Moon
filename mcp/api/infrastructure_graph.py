@@ -331,6 +331,41 @@ def link_target_roots(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) 
     return added
 
 
+def link_asset_roots(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """B2-S1 (one equipment, several agents): a parentless node pushed WITHOUT parent_node_id (an OT service seen in a
+    capture, a port another specialist found) is attached to the host node of the SAME asset — the ONE stored node of
+    type ``host`` whose normalised host / ip equals its own — with a ``contains`` edge. No guess and no fusion: nodes are
+    unchanged (only edges are added), nothing is linked when no host node or several host nodes match, a node with a
+    parent and host nodes themselves are left alone. Runs after ``link_target_roots`` (the target wins). Returns the
+    added edges."""
+    has_parent = {e["to"] for e in edges}
+    seen = {(e["from"], e["to"]) for e in edges}
+    hosts: Dict[str, List[Dict[str, Any]]] = {}
+    for h in nodes:
+        if h.get("node_type") == "host" and h.get("id"):
+            for k in {_norm_host(h.get("host")), _norm_host(h.get("ip"))} - {""}:
+                hosts.setdefault(k, []).append(h)
+    added = []
+    for n in nodes:
+        nid = n.get("id")
+        if not nid or nid in has_parent or n.get("node_type") in ("host", "target"):
+            continue
+        if n.get("parent_node_id") and any(m.get("id") == n.get("parent_node_id") for m in nodes):
+            continue
+        cands = {h["id"]: h for k in {_norm_host(n.get("host")), _norm_host(n.get("ip"))} - {""} for h in hosts.get(k, [])}
+        if len(cands) != 1:
+            continue
+        hid = next(iter(cands))
+        if hid == nid or (hid, nid) in seen:
+            continue
+        edge = {"from": hid, "to": nid, "type": "contains"}
+        edges.append(edge)
+        added.append(edge)
+        seen.add((hid, nid))
+        has_parent.add(nid)
+    return added
+
+
 def _enrich_infrastructure(nodes, edges, vulns):
     """Attach every finding to one asset (node.vulnerability_ids), recompute each
     node's risk from its findings only (the agent's value is kept as
@@ -438,6 +473,7 @@ def build_infrastructure(campaign_id: str, campaign: Dict[str, Any]) -> Dict[str
                 edges.append({"from": parent, "to": node_id, "type": edge_type})
 
     link_target_roots(nodes, edges)
+    link_asset_roots(nodes, edges)
     vulns = load_vulnerabilities(campaign_id)
     attack_paths = _enrich_infrastructure(nodes, edges, vulns)
     return {"nodes": nodes, "edges": edges, "attack_paths": attack_paths, "vulnerabilities": vulns}

@@ -7,6 +7,7 @@ shipped (conf/agents-shipped.sha256) leave the overlay, after a backup of the wh
 listed once. These tests run the real script, the real apply-settings.sh and read the real compose files.
 """
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -22,6 +23,10 @@ SHIPPED = ROOT / "conf" / "agents-shipped.sha256"
 AGENTS = ROOT / "conf" / "agents"
 OLD_PENTEST = ("---\nid: pentest\nname: pentest\n---\nRead the\n\"prompt_file\" value of the sub-agent's entry in "
                "opencode.json and read THAT\n")
+# opencode's permission resolution as the build gate emulates it (last matching rule wins)
+_spec = importlib.util.spec_from_file_location("_ab_validate_overlay", ROOT / "tools" / "agent-build" / "validate.py")
+V = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(V)
 
 
 def h(b: bytes) -> str:
@@ -233,16 +238,53 @@ def _apply(tmp_path, pentest_text):
     return json.loads((tmp_path / "cfg" / "opencode.json").read_text()), p.stdout + p.stderr
 
 
-def test_customised_pre_registry_orchestrator_still_finds_its_agents(tmp_path):
-    cfg, out = _apply(tmp_path, OLD_PENTEST + "my house rule\n")
+# Lot X1 (audit F1), after X5: the only agent blocks carrying « permission » are the typed tools ADDED to 7 specialists
+# (darkmoon_ot_probe, darkmoon_ado_audit); test_agent_native_keys pins their exact content.
+V_TYPED_ADDITION_AGENTS = ("industrial-ics", "building-automation", "scada-industrial-data", "ev-charging",
+                           "iso15118-pnc", "robotics-autonomous-systems", "azure-devops")
+
+
+def test_customised_pre_registry_orchestrator_is_kept_but_its_compatibility_mode_no_longer_works(tmp_path):
+    """C-05 (A1-04, A5-03, A6-02). The native file read is closed for every agent (fa04c0e): an orchestrator from
+    before the native dispatch can no longer read the registry (opencode.json, which holds a local provider key) nor
+    the agent files its « prompt_file » entries point to. Its file is kept untouched, the entries are still written
+    (nothing reads them), and the start log says that the mode no longer works and what to merge. This test was named
+    « ...still_finds_its_agents » and passed on the words « compatibility mode » of that very message."""
+    text = OLD_PENTEST + "my house rule\n"
+    cfg, out = _apply(tmp_path, text)
     agents = tmp_path / "agents"
+    assert (agents / "pentest.md").read_text() == text            # the user's orchestrator is never rewritten
     for name, block in cfg["agent"].items():
-        assert set(block) == {"model", "mode", "prompt_file"}, name    # only the key the old orchestrator reads
+        # the key the old orchestrator would read; lot X1: + « permission » on the 7 typed-addition specialists ONLY
+        extra = {"permission"} if name in V_TYPED_ADDITION_AGENTS else set()
+        assert set(block) == {"model", "mode", "prompt_file"} | extra, name
         assert Path(block["prompt_file"]).is_file() and Path(block["prompt_file"]).parent == agents
     assert cfg["agent"]["active-directory"]["prompt_file"].endswith("/ad.md")
     assert cfg["agent"]["nodejs"]["prompt_file"].endswith("/nodejs-express-angular.md")
     assert cfg["agent"]["kubernetes"]["prompt_file"].endswith("/kubernetes.md")
-    assert "compatibility mode" in out
+    # ... but the orchestrator cannot read them: rules resolved like opencode (last match), on the runtime paths, in the
+    # absolute and the worktree-relative forms opencode checks; external_directory refuses them first
+    rules = V._rules(cfg["permission"]) + V._rules(cfg["agent"]["pentest"].get("permission"))
+    for path in ("/root/.config/opencode/opencode.json", "/root/.opencode/agents/ad.md", "/root/.opencode/agents/pentest.md"):
+        for form in (path, path.lstrip("/")):
+            assert V._evaluate("read", form, rules) == "deny", form
+        assert V._evaluate("external_directory", path.rsplit("/", 1)[0] + "/*", rules) == "deny", path
+    assert V._disabled("bash", rules) and V._disabled("edit", rules)    # nothing else is reopened for it either
+    assert not V._disabled("task", rules)                                # the native dispatch stays available
+    assert "this compatibility mode no longer works" in out
+    assert "Merge the shipped /opt/darkmoon/default-agents/pentest.md into yours" in out
+
+
+def test_docs_say_the_pre_dispatch_compatibility_mode_no_longer_works():
+    """C-05 (A5-03, A6-02): docs/full.md said such an orchestrator « keeps working » while the start log and the
+    permissions say the opposite. Every paragraph about it must state the real behaviour and point to the migration."""
+    doc = (ROOT / "docs" / "full.md").read_text(encoding="utf-8")
+    paras = [p for p in doc.split("\n\n") if "pentest.md` from before" in p]
+    assert len(paras) >= 2
+    for p in paras:
+        assert "keeps working" not in p and "no longer works" in p, p[:120]
+    migration = next(p for p in paras if "Customised `pentest.md` from before native dispatch" in p)
+    assert "/opt/darkmoon/default-agents/pentest.md" in doc.split(migration, 1)[1].split("\n\n**", 1)[0]
 
 
 def test_current_orchestrator_gets_native_keys_only(tmp_path):

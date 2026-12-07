@@ -1,0 +1,3 @@
+{"count": 2, "value": [
+ {"id": 1, "name": "app-config", "type": "Vsts", "variables": {"DB_PASSWORD": {"value": "FIXTURE-PLAINTEXT-NOT-TO-LEAK"}, "API_TOKEN": {"isSecret": true, "value": null}, "LOG_LEVEL": {"value": "info"}, "storageKey": {"value": "FIXTURE-KEY-NOT-TO-LEAK"}}},
+ {"id": 2, "name": "kv-linked", "type": "AzureKeyVault", "variables": {"sql-password": {"isSecret": true, "enabled": true}}}]}

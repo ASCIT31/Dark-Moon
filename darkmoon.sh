@@ -95,6 +95,93 @@ preflight_provider_check() {
 preflight_provider_check
 
 # ------------------------------------------------------------
+# MCP readiness gate: a campaign (TUI, one-shot run, session resume) starts only when the
+# persistent Darkmoon MCP answers the protocol and lists its campaign tools. A port that
+# listens or a privacy socket left behind is not enough: opencode would then run the model
+# with ZERO Darkmoon tools, spending tokens on a campaign that looks successful. The probe
+# (mcp/src/mcp_readiness.py, in the image) takes < 1 s when the MCP is ready and waits at
+# most DARKMOON_MCP_READY_TIMEOUT seconds (default 30) while it boots. It never stops the
+# container. Exit codes: 0 ready, 3 not ready; anything else = an image without the probe.
+# ------------------------------------------------------------
+mcp_ready_gate() {
+  local out rc=0 envs=()
+  [ -n "${DARKMOON_MCP_READY_TIMEOUT:-}" ] && envs=(-e "DARKMOON_MCP_READY_TIMEOUT=${DARKMOON_MCP_READY_TIMEOUT}")
+  out="$("${DC[@]}" exec -T ${envs[@]+"${envs[@]}"} "$SERVICE" bash -c \
+    'cd /opt/darkmoon/mcp/server && exec .venv/bin/python -c "import sys; from src.mcp_readiness import main; sys.exit(main())"' \
+    2>/dev/null)" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    3)
+      {
+        echo ""
+        echo "❌ The Darkmoon MCP is not ready, so the campaign was NOT started (no model call)."
+        echo "   ${out:-MCP NOT READY}"
+        echo ""
+        echo "   Without it the agent would run with no Darkmoon tool at all. Check:"
+        echo "   • MCP boot log:  docker exec $SERVICE cat /tmp/darkmoon-mcp-boot.log"
+        echo "   • Restart:       docker restart $SERVICE   (then launch again)"
+        echo "   • Still booting? wait a few seconds, or raise DARKMOON_MCP_READY_TIMEOUT."
+        echo ""
+      } >&2
+      exit 3
+      ;;
+    *)
+      echo "⚠ MCP readiness probe unavailable in this image (rc=${rc}); launching without it." >&2
+      return 0
+      ;;
+  esac
+}
+case "${1:-}" in
+  -h|--help|-v|--version) ;;   # no campaign
+  *) mcp_ready_gate ;;
+esac
+
+# ------------------------------------------------------------
+# Privacy gate: the launch prompt is tokenised BEFORE the model by the OpenCode plugin darkmoon-privacy.ts, which the
+# image declares in OpenCode's managed configuration (/etc/opencode/opencode.json: no user or project configuration can
+# remove it). Two things still make OpenCode run without it, whatever the configuration says: « --pure » /
+# OPENCODE_PURE (no external plugin at all), and a missing or unreadable plugin file (OpenCode ignores a plugin it
+# cannot load and goes on). When prompt privacy is required, such a launch is refused HERE, before any model call.
+# OPENCODE_PURE counts as set for exactly the values OpenCode 1.19.6 holds true: « 1 » or « true » in any case (Flag
+# truthy, TUI plugins) and « yes », « on », « y » as written (Effect Config.boolean, server plugins: the privacy plugin).
+# An image older than the managed declaration is NOT refused (rollback keeps working as before). Privacy switched off on
+# purpose in the container environment (DARKMOON_PRIVACY=off, DARKMOON_PROMPT_TOKENIZE=0) is served as before.
+# Exit codes of the check: 0 proceed, 3 refuse (reason on stdout); anything else = the check could not run: refuse.
+# ------------------------------------------------------------
+privacy_plugin_gate() {
+  local why rc=0 pure=0 a
+  for a in "$@"; do case "$a" in --pure|--pure=true|--pure=1) pure=1;; esac; done
+  why="$("${DC[@]}" exec -T -e "DM_LAUNCH_PURE=${pure}" "$SERVICE" bash -c '
+    off() { case "$(printf %s "$1" | tr "[:upper:]" "[:lower:]")" in 0|false|no|off) return 0;; esac; return 1; }
+    off "${DARKMOON_PRIVACY:-1}" && exit 0
+    off "${DARKMOON_PROMPT_TOKENIZE:-1}" && exit 0
+    plugin=/opt/darkmoon/plugins/darkmoon-privacy.ts
+    [ "${DM_LAUNCH_PURE:-0}" = 1 ] && { echo "the --pure option makes OpenCode run without any plugin"; exit 3; }
+    case "${OPENCODE_PURE:-}" in
+      1|[Tt][Rr][Uu][Ee]|yes|on|y) echo "OPENCODE_PURE is set in the container: OpenCode would run without any plugin"; exit 3;; esac
+    [ -r "$plugin" ] || { echo "the privacy plugin file is missing or unreadable in this container ($plugin)"; exit 3; }
+    exit 0
+  ' 2>/dev/null)" || rc=$?
+  [ "$rc" = 0 ] && return 0
+  {
+    echo ""
+    echo "❌ Prompt privacy cannot be guaranteed for this launch, so it was NOT started (no model call)."
+    if [ "$rc" = 3 ]; then echo "   Reason: ${why:-unknown}."; else echo "   Reason: the privacy check could not run in the container (rc=${rc})."; fi
+    echo ""
+    echo "   The launch prompt (TARGET, CREDS, SCOPE, TOKEN) would reach the model untokenised. Either:"
+    echo "   • launch without --pure / remove OPENCODE_PURE from the container environment (or restore the plugin file); or"
+    echo "   • switch prompt privacy off ON PURPOSE in the container environment (docker-compose.yml / .env):"
+    echo "     DARKMOON_PROMPT_TOKENIZE=0 (and DARKMOON_PRIVACY=off to switch the whole gateway off), then recreate it."
+    echo ""
+  } >&2
+  exit 3
+}
+case "${1:-}" in
+  -h|--help|-v|--version) ;;   # no campaign
+  *) privacy_plugin_gate "$@" ;;
+esac
+
+# ------------------------------------------------------------
 # Default behaviour
 # ------------------------------------------------------------
 if [[ $# -eq 0 ]]; then
@@ -139,8 +226,8 @@ except Exception:
         echo ""
         echo "   Configure a real model, then re-run your campaign:"
         echo "   • Interactive:   ./install.sh --init"
-        echo "   • Cloud  (e.g.): sudo ./install.sh --provider anthropic --model claude-opus-4-6 --api-key sk-ant-..."
-        echo "   • Local  (e.g.): sudo ./install.sh --local --local-engine ollama --local-url http://HOST:11434/v1 --local-model <model>"
+        echo "   • By hand:       set the provider in .opencode.env (docs/full.md, II.3.b), then"
+        echo "                    docker compose up -d --force-recreate opencode"
         echo ""
       } >&2
       exit 3

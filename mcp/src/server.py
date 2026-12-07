@@ -9,10 +9,13 @@ Architecture:
 - Workflow Discovery & Execution (2 tools)
 """
 
+import logging
 import os
+import re
 import threading
 import uuid
 from typing import Annotated, Optional, Dict, Any, List
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import Field
 from fastmcp import FastMCP
@@ -28,6 +31,7 @@ from src.privacy import (
     resolve_categories,
     resolve_policy,
     PLACEHOLDER_ANY_RE,
+    PLACEHOLDER_RE,
 )
 
 
@@ -110,8 +114,13 @@ def _get_vault(session_id: Optional[str]) -> PrivacyVault:
         vault = _vaults.get(sid)
         if vault is None or vault.is_expired():
             ttl = int(os.getenv("DARKMOON_PRIVACY_TTL", str(6 * 3600)))
-            vault = PrivacyVault(session_id=sid, ttl_seconds=ttl, enabled_categories=_resolve_categories())
-            _vaults[sid] = vault
+            fresh = PrivacyVault(session_id=sid, ttl_seconds=ttl, enabled_categories=_resolve_categories())
+            if vault is not None:
+                # D-PROD-1: a TTL rollover continues the numbering (as Pro): a placeholder the model or the store
+                # still holds is never minted again for another value inside this process
+                fresh.inherit_numbering(vault)
+            _vaults[sid] = fresh
+            vault = fresh
         return vault
 
 
@@ -181,18 +190,86 @@ def tokenize_prompt(text: str, session_id: Optional[str] = None) -> Dict[str, An
     }
 
 
-def _privacy_socket_tokenize(text: str, session_id: Optional[str]) -> str:
+def _privacy_socket_tokenize(text: str, session_id: Optional[str], parent: Optional[str] = None) -> str:
     """Callback for the local pre-model tokenization socket (prompt_socket).
 
     Shares the exact per-session vault used by execute_command / run_workflow and
     by the report renderer, so a placeholder minted for the launch prompt is the
     same one rehydrated during the run and restored into the local report.
+
+    ``parent``: parent session of the user message, sent by the plugin's ``chat.message`` hook
+    (prompt_socket line protocol, C-06 below).
     """
+    _privacy_plugin_seen()
     original = text or ""
     if not PRIVACY_ENABLED or not _privacy_enabled_for(session_id):
         return original
     with _vault_lock:
-        return _get_vault(session_id).tokenize_prompt(original)
+        vault = _get_vault(session_id)
+        before = set(vault.known_placeholders())
+        out = vault.tokenize_prompt(original)
+        # C-06: the placeholders minted from an OPERATOR message are recorded as operator-supplied (the Pro server does
+        # it for the launch prompt); without it darkmoon_ado_audit refused every token. Only a message of a ROOT
+        # session counts (``parent == ""``, read from OpenCode by the plugin): a sub-agent session's prompt is written
+        # by the model, and an unknown origin (``parent`` absent) proves nothing — both stay refused (fail closed).
+        if isinstance(parent, str) and not parent.strip():
+            vault.prompt_placeholders.update(set(vault.known_placeholders()) - before)
+        return out
+
+
+# ---------------------------------------------------------------------------
+# Effective loading of the privacy plugin (release closure, « plugins essentiels »)
+# ---------------------------------------------------------------------------
+# The launch prompt is tokenised before the model by the OpenCode plugin darkmoon-privacy.ts, which posts every user
+# message to the socket above (chat.message) and again before every provider request. A user opencode.jsonc with its
+# own "plugin" key replaces the shipped list: the plugin is then NOT loaded, whatever opencode.json says, and the raw
+# prompt goes to the model. The MCP cannot read OpenCode's mind, but it sees the effect: a run whose root session was
+# created after this server started and for which the socket has received nothing since. For such a run the tools
+# that open or carry a campaign are refused (the campaign does not proceed under a guarantee that is not there).
+# Not judged, so served as before: privacy switched off on purpose (DARKMOON_PRIVACY, DARKMOON_PROMPT_TOKENIZE=0 in
+# the environment of the container), a socket that could not start, a client without an OpenCode store, a run older
+# than this server process (its evidence predates it).
+_PRIVACY_PLUGIN_GATED = frozenset({"dashboard_init_campaign", "execute_command", "run_workflow"})
+_PROMPT_TOKENIZE_OFF = frozenset({"0", "false", "off", "no"})
+PRIVACY_PLUGIN_ERROR = ("privacy gateway not active for this run: no prompt of this OpenCode session went through the "
+                        "Darkmoon privacy plugin, so the launch prompt reached the model untokenised; nothing was "
+                        "executed. darkmoon-privacy.ts is not loaded by OpenCode (a \"plugin\" key in opencode.jsonc "
+                        "replaces the shipped list): restore it, or switch prompt tokenisation off on purpose "
+                        "(DARKMOON_PROMPT_TOKENIZE=0 or DARKMOON_PRIVACY=off in the container environment)")
+_mcp_started_ms = __import__("time").time() * 1000.0
+_privacy_socket_up = [False]
+_privacy_plugin_last_seen_ms: List[Optional[float]] = [None]
+
+
+def _privacy_plugin_seen() -> None:
+    """A request reached the pre-model socket: the privacy plugin is loaded in some OpenCode process, now."""
+    _privacy_plugin_last_seen_ms[0] = __import__("time").time() * 1000.0
+
+
+def _privacy_plugin_refusal(tool: Optional[str]) -> Optional[str]:
+    """The refusal for ``tool`` when the privacy plugin is demonstrably not active for the calling run, else None."""
+    try:
+        if tool not in _PRIVACY_PLUGIN_GATED or not PRIVACY_ENABLED or not _privacy_socket_up[0]:
+            return None
+        if (os.getenv("DARKMOON_PROMPT_TOKENIZE") or "1").strip().lower() in _PROMPT_TOKENIZE_OFF:
+            return None
+        from api import live_push, run_context
+        db = live_push._opencode_db()
+        ident = run_context.identity(db)
+        if ident.state == "unresolved":                 # refused by the run-context rule itself
+            return None
+        born = run_context.root_created_ms(db, ident.root if ident.state == "ok" else None)
+        if born is None or born[1] < _mcp_started_ms:   # no OpenCode store, or a run older than this process
+            return None
+        seen = _privacy_plugin_last_seen_ms[0]
+        if seen is not None and seen >= born[1]:
+            return None
+        logging.getLogger(run_context.LOGGER).warning(
+            "privacy-plugin absent tool=%s root=%s identified=%s: no prompt reached the privacy socket since this "
+            "run started: refused", str(tool)[:48], born[0], ident.state == "ok")
+        return PRIVACY_PLUGIN_ERROR
+    except Exception:  # noqa: BLE001 - nothing can be established: the call is served as before
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +347,23 @@ class _PrivacySanitizerMiddleware(Middleware):
 
 
 mcp.add_middleware(_PrivacySanitizerMiddleware())
+
+
+class _RunContextMiddleware(Middleware):
+    """Which OpenCode run the call belongs to (api/run_context.py): takes the calling session the Darkmoon OpenCode
+    plugin added to the arguments (before the tool validates them) and fixes the OpenCode store for the whole call."""
+
+    async def on_call_tool(self, context, call_next):
+        from api import live_push, run_context
+        session = run_context.take_session(getattr(context.message, "arguments", None))
+        with run_context.frozen_db(live_push._resolve_opencode_db), run_context.calling_session(session):
+            refused = _privacy_plugin_refusal(getattr(context.message, "name", None))
+            if refused is not None:
+                raise ToolError(refused)
+            return await call_next(context)
+
+
+mcp.add_middleware(_RunContextMiddleware())
 
 
 def _rehydrate_report(text: Optional[str], session_id: Optional[str] = None) -> Optional[str]:
@@ -372,7 +466,8 @@ def _count_toolbox_call(kind: str) -> None:
     try:
         from api import coverage_signals
         from api.live_push import _run_campaign_frag
-        coverage_signals.count_call(_run_campaign_frag(SESSION_ID), kind)
+        ident = _caller_identity()
+        coverage_signals.count_call(ident.key if ident.state == "ok" else _run_campaign_frag(SESSION_ID), kind)
     except Exception:  # noqa: BLE001
         pass
 
@@ -675,6 +770,14 @@ def dashboard_init_campaign(
         → {"project_id": "proj_...", "target_id": "tgt_...", "campaign_id": "camp_..."}
     """
     from api.live_push import init_live_campaign
+    from api import run_binding, run_context
+    key = _caller_run_key()
+    ident = _caller_identity()
+    if key is _UNRESOLVED:
+        run_binding.guard("dashboard_init_campaign", "-", None, "unresolved")
+        return {"status": "error", "error": run_context.UNRESOLVED_ERROR}
+    identified = ident.state == "ok" and key == ident.key
+    target_host, target_ip, known, epoch = _target_identity(target_host, target_ip, ident)
     return init_live_campaign(
         session_id=session_id,
         target_host=target_host,
@@ -682,14 +785,111 @@ def dashboard_init_campaign(
         project_name=project_name,
         methodology=methodology,
         campaign_kind=campaign_kind,
-        run_frag=_caller_run_key(),
+        run_frag=key,
+        run_root=ident.root if identified else None,
+        run_session=ident.session if identified else None,
+        allow_target_dedup=known,
+        privacy_vault_epoch=epoch,
     )
+
+
+# D-PROD-1. The vault lives in memory and restarts its numbering at _001 with every MCP process (container restart,
+# update, rollback), while the store keeps what was written: a placeholder is never a stored identity, and a stored
+# placeholder is restored only by the vault generation that minted it (the vault's epoch and lineage).
+def _run_predates_server(ident) -> bool:
+    """The calling run's root session was created before this server process started (``-s`` after a restart or an
+    update): the placeholders it holds may name other values in this vault generation. Unknown for an identified run:
+    True (nothing is established); no OpenCode store (manual MCP client): False, as before."""
+    try:
+        from api import live_push, run_context
+        born = run_context.root_created_ms(live_push._opencode_db(), ident.root if ident.state == "ok" else None)
+    except Exception:  # noqa: BLE001 - nothing established
+        return True
+    if born is None:
+        return ident.state == "ok"
+    return born[1] < _mcp_started_ms
+
+
+def _without_userinfo(value: str) -> str:
+    """A URL's identity part: no userinfo, query or fragment (they are not the target and may be credentials)."""
+    try:
+        parts = urlsplit(value)
+        if parts.scheme and parts.netloc:
+            return urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, "", ""))
+    except ValueError:
+        pass
+    return value
+
+
+def _target_identity(target_host: str, target_ip: str, ident):
+    """What dashboard_init_campaign stores and matches as the target: ``(host, ip, known, epoch)``.
+
+    The model only holds placeholders: each is replaced by the real value this vault minted for it (a credential is
+    never restored, a URL keeps no userinfo). It is kept as written, and never matched to a stored target (``known``
+    False), when that value cannot be established: a placeholder this vault does not know, a value that still holds
+    one, or a run older than this server process. ``epoch``: the vault generation the campaign's placeholders belong
+    to (dashboard_finalize_campaign restores nothing from another one); none for a run older than this process, whose
+    placeholders may come from another generation."""
+    if not PRIVACY_ENABLED:
+        return target_host, target_ip, True, None
+    stale = _run_predates_server(ident)
+    with _vault_lock:
+        vault = _get_vault(None)
+        epoch = None if stale else vault.epoch
+        phs = {m.group("ph") for m in PLACEHOLDER_ANY_RE.finditer(f"{target_host or ''} {target_ip or ''}")}
+        if not phs:
+            return target_host, target_ip, True, epoch
+        real = {} if stale else {ph: vault.rehydrate(ph) for ph in phs}
+    if not real or any(v is None for v in real.values()):
+        return target_host, target_ip, False, epoch
+    host, ip = (_without_userinfo(PLACEHOLDER_RE.sub(lambda m: real.get(m.group("ph"), m.group("ph")), v or ""))
+                for v in (target_host, target_ip))
+    if PLACEHOLDER_ANY_RE.search(f"{host} {ip}"):
+        return target_host, target_ip, False, epoch
+    return host, ip, True, epoch
+
+
+def _campaign_restorer(campaign_id: str):
+    """``_rehydrate_report`` when the campaign's placeholders belong to the current vault lineage, else None: a
+    campaign opened under another generation (restart, update) or before generations were recorded keeps them as
+    they are (undetermined), never restored with another context's values."""
+    if not PRIVACY_ENABLED:
+        return _rehydrate_report
+    try:
+        from api.json_storage import load_campaign
+        epoch = (load_campaign(campaign_id) or {}).get("privacy_vault_epoch")
+        with _vault_lock:
+            return _rehydrate_report if epoch and epoch in _get_vault(None).lineage else None
+    except Exception:  # noqa: BLE001 - nothing established: nothing restored
+        return None
+
+
+_UNRESOLVED = "unresolved"  # a call that carries an OpenCode session the store cannot resolve: refused, never guessed
+
+
+def _caller_identity():
+    """The calling OpenCode run (api/run_context.py) for the current call, against the store fixed for it."""
+    from api import live_push, run_context
+    return run_context.identity(live_push._opencode_db())
+
+
+def _caller_is_root() -> bool:
+    """R-01: the current call comes from a ROOT OpenCode session (the store resolves it as its own root: the
+    orchestrator of an ``opencode run`` / TUI session). False for a sub-agent session (nested ones included), a
+    session the store cannot resolve and a call without session: never guessed."""
+    try:
+        ident = _caller_identity()
+        return ident.state == "ok" and not ident.is_subagent
+    except Exception:  # noqa: BLE001 - nothing established: not the root
+        return False
 
 
 def _caller_run_key() -> Optional[str]:
     """The caller's run key (R4 S3, api/run_binding.py): the X-Darkmoon-Campaign-Frag header of this call, else the
-    DARKMOON_CAMPAIGN_FRAG env. Community hands no run key today (one local operator, the TUI runs several sessions
-    in one opencode process): None, and the campaigns stay unbound (behaviour unchanged)."""
+    DARKMOON_CAMPAIGN_FRAG env (a launcher's explicit key), else the run key of the calling OpenCode session's root
+    (api/run_context.py: the Darkmoon OpenCode plugin identifies every darkmoon_* call; one key per root session, so
+    per `opencode run` and per TUI session). ``_UNRESOLVED`` when the call carries a session the store cannot resolve;
+    None when it carries none (manual MCP client): the campaigns it opens stay unbound (historical behaviour)."""
     from api import run_binding
     header = None
     try:
@@ -697,7 +897,13 @@ def _caller_run_key() -> Optional[str]:
         header = (get_http_headers(include_all=True) or {}).get(run_binding.RUN_KEY_HEADER)
     except Exception:  # noqa: BLE001 - stdio or no request context
         header = None
-    return run_binding.caller_run_key(header, os.environ.get(run_binding.RUN_KEY_ENV))
+    explicit = run_binding.caller_run_key(header, os.environ.get(run_binding.RUN_KEY_ENV))
+    if explicit:
+        return explicit
+    ident = _caller_identity()
+    if ident.state == "ok":
+        return ident.key
+    return _UNRESOLVED if ident.state == "unresolved" else None
 
 
 def _run_write_guard(tool: str, campaign_id: str) -> Optional[Dict[str, Any]]:
@@ -709,7 +915,11 @@ def _run_write_guard(tool: str, campaign_id: str) -> Optional[Dict[str, Any]]:
         camp = load_campaign(campaign_id)
     except Exception:  # noqa: BLE001
         camp = None
-    return run_binding.guard(tool, campaign_id, camp, _caller_run_key())
+    key = _caller_run_key()
+    if key is _UNRESOLVED:  # an identified caller whose run cannot be read now writes nowhere (never as keyless)
+        run_binding.guard(tool, campaign_id, None, "unresolved")
+        return run_binding.refusal(campaign_id)
+    return run_binding.guard(tool, campaign_id, camp, key)
 
 
 # Attack paths: earlier findings whose result this exploitation used. Stored as declared by the agent; the
@@ -761,6 +971,7 @@ def dashboard_push_finding(
     raw_response: Optional[str] = None,
     # Any: a malformed value (a bare string, numbers, nested lists) must never make the tool reject the whole finding
     enabled_by: Annotated[Optional[Any], Field(description=_ENABLED_BY)] = None,
+    proof_class: str = "",
 ) -> Dict[str, Any]:
     """
     Push a single vulnerability finding to the Darkmoon Dashboard in real-time.
@@ -795,6 +1006,7 @@ def dashboard_push_finding(
             (e.g. ["vuln_1a2b3c"] when a credential found there was used here). A declaration,
             shown as a hypothesis in the attack paths. Re-pushing the same finding with
             enabled_by adds the references instead of creating a duplicate.
+        proof_class: observed_in_artefact|identified_live|confirmed_lab|consequence_demonstrated
 
     Returns:
         Dictionary with vuln_id, total findings count (and enabled_by_warnings for
@@ -856,8 +1068,42 @@ def dashboard_push_finding(
     refs = _enabled_by_refs(enabled_by)
     if refs:
         finding["enabled_by"] = refs
+    # F7: the agent is the one of the calling OpenCode session when it is known (never the model's free text).
+    # R-01: except the relay of the ROOT session: the orchestrator re-pushes each finding a sub-agent returned and names
+    # its author (conf/agents/pentest.md STEP C), so that declared author is kept, marked « relayed », the root's own
+    # agent beside it. A sub-agent session (nested ones included) always gets its own agent, whatever it declares.
+    from api.session_agent import caller_agent
+    _agent = caller_agent()
+    _declared = str(discovered_by_agent or "").strip()
+    if _agent and _declared and _declared != _agent and _caller_is_root():
+        finding["agent_source"] = "relayed"
+        finding["relayed_by_agent"] = _agent
+    elif _agent:
+        if _declared and _declared != _agent:
+            finding["discovered_by_agent_declared"] = _declared[:64]
+        finding["discovered_by_agent"] = _agent
+        finding["agent_source"] = "session"
+    # F6: server proof class (api/proof_class.py), per finding. Community has no run ledger: the class is the agent's
+    # declaration, labelled « declared » and never above identified_live; an artefact proof caps the status (by code)
+    from api import proof_class as _pc
+    ev_text = "\n".join(str(x) for x in [*(finding["evidence"].get("commands") or []),
+                                          *(finding["evidence"].get("logs") or []), evidence_explanation] if x)
+    proof = _pc.qualify_finding(proof_class, status, None, _pc.environment_class(),
+                                artefact_cited=_pc.cites_artefact(ev_text))
+    finding.update({"proof_class": proof["proof_class"], "proof_basis": proof["proof_basis"],
+                    "environment_class": proof["environment_class"]})
+    if proof["proof_class_declared"]:
+        finding["proof_class_declared"] = proof["proof_class_declared"]
+    if proof["status"] != str(status or "").strip().lower():
+        finding["status_declared"], finding["status"] = status, proof["status"]
 
-    return push_finding(campaign_id=campaign_id, finding=finding)
+    result = push_finding(campaign_id=campaign_id, finding=finding)
+    # the agent is told only when its STATUS was changed (artefact cap); a lowered class is a server label only
+    if isinstance(result, dict) and "status_declared" in finding:
+        result = {**result, "proof_class_warning": f"stored as {proof['proof_class']}"
+                  + (f", status {proof['status']}" if "status_declared" in finding else "")
+                  + f" ({', '.join(proof['reasons'])})"}
+    return result
 
 
 @mcp.tool()
@@ -1021,14 +1267,17 @@ def dashboard_finalize_campaign(
     # real hosts, domains, IPs and credentials the pentester needs. finalize_campaign
     # regenerates the body from the (placeholder) DB findings, so the rehydration has
     # to run at its single write point — hence the callback — not just here.
-    executive_summary = _rehydrate_report(executive_summary) or executive_summary
+    # D-PROD-1: only with the vault generation that minted the campaign's placeholders (_campaign_restorer).
+    restore = _campaign_restorer(campaign_id)
+    if restore is not None:
+        executive_summary = restore(executive_summary) or executive_summary
 
     return finalize_campaign(
         campaign_id=campaign_id,
         duration_seconds=duration_seconds,
         executive_summary=executive_summary,
         report_markdown=resolved_markdown,
-        rehydrate=_rehydrate_report,
+        rehydrate=restore,
     )
 
 
@@ -1062,6 +1311,7 @@ def main():
         try:
             from src.prompt_socket import start as _start_privacy_socket, DEFAULT_SOCKET_PATH
             if _start_privacy_socket(_privacy_socket_tokenize) is not None:
+                _privacy_socket_up[0] = True
                 print(f"Pre-model prompt tokenization socket: {DEFAULT_SOCKET_PATH}")
                 print()
         except Exception as _exc:  # noqa: BLE001

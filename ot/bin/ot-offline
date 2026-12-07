@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""ot-offline: Darkmoon passive analyser for OT / embedded / IoT artefacts.
+
+offline, read-only, no network. One file in, one JSON object out on stdout. The tool never opens a socket and never
+writes to disk. It spawns exactly two kinds of process, both with an argv list (no shell), an empty environment and
+a timeout: tshark (pcap dissection, when installed) and the ISO 15118-20 EXI codec (iso20-exi, when installed).
+Artefacts are UNTRUSTED data: they are parsed, never executed; every loop is bounded by the input size (linear
+time); every output list is capped. Secrets are reported by presence, length or fingerprint only, never by value.
+Maintained libraries are used when importable (tshark, cryptography, cantools, python-can, pyelftools, defusedxml);
+the built-in stdlib parsers stay as the fallback (summary.engine / summary.decoder say which one ran).
+
+usage: ot-offline <kind> <file>
+
+kinds:
+  pcap       pcap / pcapng capture. Engine "tshark" when installed (closed list of fields, secrets masked here),
+             engine "builtin" otherwise (Python stdlib): Modbus/TCP (+ SunSpec maps), S7comm, EtherNet/IP-CIP,
+             BACnet/IP, DNP3, IEC 60870-5-104, OPC UA, MQTT / Sparkplug B, KNXnet/IP, CoAP, HTTP, OCPP-J over
+             WebSocket, DoIP + UDS, PROFINET DCP, EtherCAT, SocketCAN (UDS / ISO-TP, J1939, CANopen), IEEE 802.15.4;
+             tshark adds IEC 61850 GOOSE / SV / MMS, PROFINET IO, SOME/IP, Zigbee / 6LoWPAN / Thread, BLE,
+             LoRaWAN, DLMS/COSEM, DDS-RTPS.
+  candump    SocketCAN `candump` logs (python-can reader for `-l`, built-in for the console format): IDs, rates,
+             ISO-TP / UDS, J1939 PGNs, CANopen.
+  dbc        CAN database (cantools when importable, otherwise a built-in BO_/SG_/VAL_ parser).
+  arxml      AUTOSAR ARXML (element scan + cantools messages / SecOC / E2E when importable).
+  sros2      DDS-Security governance / permissions XML (ROS 2 SROS2).
+  x509       PEM / DER certificate bundle (chains built inside the bundle, ISO 15118 / V2G profile checks).
+  iso15118   EVCC / SECC session log with decoded V2G messages (Josev / EVerest « Decoded message » lines).
+  iso20-exi  ISO 15118-20 CommonMessages EXI (bare or V2GTP) decoded by /opt/darkmoon/ot/bin/iso20-exi-decode
+             (libcbv2g); analysis_level unsupported when the codec is not installed.
+  elf        ELF header and program headers (architecture, PIE, NX stack, RWX, RELRO) + pyelftools sections,
+             NEEDED, RPATH, BIND_NOW, stack protector, FORTIFY when importable.
+  ccsds      CCSDS space packets (accepted only when >= 2 consecutive packets are length-coherent).
+  esp32      ESP32 app image / flash dump: image header and segments (integrity facts, not authenticity), app
+             descriptor, partition table, components, URLs / OCPP / MQTT endpoints, PEM blocks counted, secret-like
+             configuration fields reported by NAME and LENGTH only.
+  blob       any other firmware image: known headers (uImage, TRX, FIT/DTB, Android, AVB...), filesystems
+             (SquashFS, CramFS, JFFS2, UBI, ext, romfs), components, URLs, PEM / DER certificates, account hashes,
+             signature / verified-boot hints, entropy profile; secrets by name and length only.
+  ocpp-log   OCPP-J 1.6 / 2.0.1 message log (any text log holding the JSON frames, or a JSON list of frames):
+             actions by direction, security profile, credentials pushed (length only), remote actuation, firmware
+             / log URLs (scheme and host only), idTags counted, CALLERRORs.
+  scl        IEC 61850 SCL (SCD / ICD / CID / IID): IEDs, authentication, GOOSE / SV control blocks and their
+             security, access points.
+  gsdml      PROFINET GSDML device description: identity, access points, Security Class, SNMP.
+  esi        EtherCAT ESI device description: identity, mailbox protocols (FoE / EoE / CoE ...).
+  eds        EtherNet/IP EDS device description: identity, sections, CIP Security.
+  arinc429   ARINC 429 word log (text / CSV, 32-bit words in hex or binary, optional timestamp): labels (octal),
+             SDI, SSM, parity, rates.
+  sunspec    Modbus register dump of a SunSpec device (text 'address value', JSON or raw words): model chain,
+             common identity, exposed DER controls, security models.
+
+output: {"ok", "kind", "analysis_level": decoded|metadata|heuristic|unsupported, "summary", "observations":
+[{"id", "severity_hint", "title", "detail", "evidence"}], "errors", "truncated"}. Exit code 0 when the artefact was
+analysed (even without observation), 2 when the format or the request is refused.
+"""
+import sys
+
+sys.dont_write_bytecode = True
+
+import datetime as dt  # noqa: E402
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import stat  # noqa: E402
+
+ALLOWED_ROOTS = ("/tmp", "/output", "/data", "/mnt", "/opt/darkmoon/inputs")
+MAX_PCAP = 512 * 1024 * 1024
+MAX_OTHER = 64 * 1024 * 1024
+MAX_OUTPUT = 4 * 1024 * 1024
+KINDS = ("pcap", "candump", "dbc", "arxml", "sros2", "x509", "iso15118", "elf", "ccsds", "esp32", "blob", "iso20-exi",
+         "ocpp-log", "scl", "gsdml", "esi", "eds", "arinc429", "sunspec")
+PCAP_ENGINE = "auto"          # auto = tshark when installed, built-in otherwise; "builtin" forces the stdlib engine
+INSTALL_DIR = "/opt/darkmoon/ot"
+
+
+# ════════════════════════════════════════════════ analysers (ot/lib/darkmoon_ot) ══════════════════════════════
+# The analysers live in the darkmoon_ot package next to this script: <ot>/bin/ot-offline + <ot>/lib/darkmoon_ot.
+# `python3 -I` ignores PYTHONPATH and the script directory: the library directory is computed from this file's
+# resolved path, put first on sys.path for this import only, and every darkmoon_ot module must come from it.
+# Installed (/opt/darkmoon/ot), the directory and its modules must also be root-owned, not links and not writable
+# by group / others: whoever owns an artefact (the sandbox runs as nobody) cannot swap the code that parses it.
+def _fatal(msg):
+    sys.stdout.write(json.dumps({"ok": False, "kind": None, "analysis_level": "unsupported", "summary": {},
+                                 "observations": [], "errors": [msg], "truncated": False}, sort_keys=True) + "\n")
+    sys.stdout.flush()
+    sys.exit(2)
+
+
+def _library_dir():
+    ot = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    lib = os.path.join(ot, "lib")
+    pkg = os.path.join(lib, "darkmoon_ot")
+    if ot == INSTALL_DIR:
+        try:
+            for p in [lib, pkg] + [os.path.join(pkg, f) for f in sorted(os.listdir(pkg))]:
+                st = os.lstat(p)
+                if stat.S_ISLNK(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+                    _fatal(f"ot-offline library refused: {p} is a link, not root-owned or writable by group / others")
+        except OSError as exc:
+            _fatal(f"ot-offline library unreadable: {type(exc).__name__}")
+    return lib, pkg
+
+
+_LIB, _PKG = _library_dir()
+sys.path.insert(0, _LIB)
+try:
+    from darkmoon_ot import (aerospace, canbus, certificates, core, descriptors, firmware, ocpp,  # noqa: E402
+                             pcap_builtin, pcap_tshark, sunspec, v2g)
+finally:
+    sys.path.remove(_LIB)
+for _name, _mod in list(sys.modules.items()):
+    if (_name == "darkmoon_ot" or _name.startswith("darkmoon_ot.")) and \
+            not os.path.realpath(getattr(_mod, "__file__", None) or "/").startswith(_PKG + os.sep):
+        _fatal(f"ot-offline library refused: {_name} is not loaded from {_PKG}")
+
+
+# ════════════════════════════════════════════════ entry points ════════════════════════════════════════════════
+def analyse(kind, data, now=None, path=None):
+    """kind + bytes (or, for pcap, a binary stream / bytes) -> contract dict. Never raises. `path` (CLI) lets pcap use
+    tshark and iso20-exi hand the file to its codec."""
+    rep = core.Report(kind)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    try:
+        if kind == "pcap":
+            fh = io.BytesIO(data) if isinstance(data, (bytes, bytearray)) else data
+            tshark = pcap_tshark.find_tshark() if path is not None and PCAP_ENGINE != "builtin" else None
+            trep, status, total = None, "failed", None
+            if tshark is not None:
+                total = pcap_tshark.pcap_packet_count(fh)
+                trep = core.Report(kind)
+                cap = pcap_tshark.TSHARK_PACKET_BUDGET
+                budget = cap if total is not None and total > cap else None
+                status = pcap_tshark.analyse_pcap_tshark(trep, path, tshark, budget)
+                if status == "full":
+                    return trep.as_dict()
+                rep.errors = [e for e in trep.errors if "built-in engine used" in e or status == "partial"]
+            fh.seek(0)
+            pcap_builtin.analyse_pcap(rep, fh)
+            if status == "partial":
+                pcap_tshark.merge_tshark_partial(rep, trep, total)
+        else:
+            b = bytes(data)
+            if kind == "candump":
+                canbus.analyse_candump(rep, b)
+            elif kind == "dbc":
+                canbus.analyse_dbc(rep, b)
+            elif kind == "arxml":
+                descriptors.analyse_arxml(rep, b)
+            elif kind == "sros2":
+                descriptors.analyse_sros2(rep, b)
+            elif kind == "x509":
+                certificates.analyse_x509(rep, b, now)
+            elif kind == "iso15118":
+                v2g.analyse_iso15118(rep, b, now)
+            elif kind == "elf":
+                firmware.analyse_elf(rep, b)
+            elif kind == "ccsds":
+                aerospace.analyse_ccsds(rep, b)
+            elif kind == "esp32":
+                firmware.analyse_esp32(rep, b)
+            elif kind == "blob":
+                firmware.analyse_blob(rep, b)
+            elif kind == "iso20-exi":
+                v2g.analyse_iso20_exi(rep, b, path)
+            elif kind == "ocpp-log":
+                ocpp.analyse_ocpp_log(rep, b)
+            elif kind == "scl":
+                descriptors.analyse_scl(rep, b)
+            elif kind == "gsdml":
+                descriptors.analyse_gsdml(rep, b)
+            elif kind == "esi":
+                descriptors.analyse_esi(rep, b)
+            elif kind == "eds":
+                descriptors.analyse_eds(rep, b)
+            elif kind == "arinc429":
+                aerospace.analyse_arinc429(rep, b)
+            elif kind == "sunspec":
+                sunspec.analyse_sunspec(rep, b)
+            else:
+                return core.refusal(kind, "unknown kind")
+            rep.summary.setdefault("input_size", len(b))
+            rep.summary.setdefault("input_sha256", hashlib.sha256(b).hexdigest())
+    except core.Refused as exc:
+        return core.refusal(kind, str(exc))
+    except RecursionError:
+        return core.refusal(kind, "analysis failed: input nesting too deep")
+    except MemoryError:
+        return core.refusal(kind, "analysis failed: out of memory")
+    except Exception as exc:  # noqa: BLE001 — untrusted input must never escape as a traceback
+        return core.refusal(kind, f"analysis failed: {type(exc).__name__}")
+    return rep.as_dict()
+
+
+def _dumps(obj):
+    s = json.dumps(obj, sort_keys=True, default=lambda o: sorted(o) if isinstance(o, (set, frozenset)) else str(o))
+    if len(s) > MAX_OUTPUT:
+        obj = dict(obj, summary={"note": "summary dropped: output exceeded the size cap"}, truncated=True)
+        s = json.dumps(obj, sort_keys=True, default=str)
+        if len(s) > MAX_OUTPUT:
+            obj["observations"] = obj["observations"][:20]
+            s = json.dumps(obj, sort_keys=True, default=str)
+    return s
+
+
+def _allowed(real):
+    return any(real == r or real.startswith(r + "/") for r in ALLOWED_ROOTS)
+
+
+def main(argv=None, stdout=None):
+    argv = sys.argv[1:] if argv is None else argv
+    stdout = stdout or sys.stdout
+    if len(argv) == 1 and argv[0] in ("-h", "--help", "help"):
+        stdout.write(__doc__.strip() + "\n")
+        stdout.flush()
+        return 0
+    if len(argv) != 2 or argv[0] not in KINDS:
+        res = core.refusal(argv[0] if argv and argv[0] in KINDS else None,
+                      "usage: ot-offline " + "|".join(KINDS) + " <file under " + ", ".join(ALLOWED_ROOTS) + ">")
+    else:
+        kind, path = argv
+        res = None
+        try:
+            real = os.path.realpath(path)
+            if not _allowed(real):
+                res = core.refusal(kind, "input must be under " + ", ".join(ALLOWED_ROOTS))
+            else:
+                with open(real, "rb") as fh:
+                    st = os.fstat(fh.fileno())
+                    cap = MAX_PCAP if kind == "pcap" else MAX_OTHER
+                    if not stat.S_ISREG(st.st_mode):
+                        res = core.refusal(kind, "input must be a regular file")
+                    elif st.st_size > cap:
+                        res = core.refusal(kind, f"input too large ({st.st_size} > {cap} bytes)")
+                    elif kind == "pcap":
+                        res = analyse(kind, fh, path=real)
+                    else:
+                        res = analyse(kind, fh.read(cap + 1), path=real)
+        except OSError as exc:
+            res = core.refusal(kind, f"cannot read input: {type(exc).__name__}")
+    stdout.write(_dumps(res) + "\n")
+    stdout.flush()
+    return 0 if res["ok"] else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -10,7 +10,7 @@ They now map to opencode's native schema or to Darkmoon's own file:
   primary / secondary   -> "mode": "primary" / "subagent"       (opencode.json)
   prompt_file           -> nothing: opencode loads each agent's playbook natively from its file (/root/.opencode/agents),
                            and the orchestrator takes its sub-agents from the task tool's own list (name + description)
-  mcp: ["darkmoon"]     -> nothing per agent: the global "*": "allow" permission already gives every agent the
+  mcp: ["darkmoon"]     -> nothing per agent: the global "darkmoon_*": "allow" permission already gives every agent the
                            Darkmoon MCP tools (the key had no reader and no effect)
   front-matter id       -> nothing: equal to the native "name" in every file
 
@@ -141,13 +141,20 @@ def test_every_subagent_has_a_usable_description_in_its_front_matter():
 
 
 def test_every_agent_keeps_the_darkmoon_mcp_tools(generated):
-    """The removed per-agent « mcp »: the Darkmoon tools come from the global permission (Community: allow-all), for
-    every agent; no agent block narrows it."""
+    """The removed per-agent « mcp »: the Darkmoon tools come from the global permission, for every agent. (Lot X5: the
+    global permission is no longer allow-all but Pro's RT-14 block, « darkmoon_* » allowed and opencode's native
+    exec/write tools denied; same assertion as Pro's version of this test.) Community has no specialists, so no agent
+    carries a per-agent permission block or a typed-tool addition."""
     cfg, _, _ = generated
     assert cfg["mcp"]["darkmoon"]["enabled"] is True
-    assert cfg["permission"] == {"*": "allow"}
+    assert V.opencode_permission_errors(cfg) == []
+    rules = V._rules(cfg["permission"])
+    typed = {}  # Community: the 13 Pro specialists are absent, so no per-agent typed-tool additions remain
     for name, block in cfg["agent"].items():
-        assert "permission" not in block and "tools" not in block, name
+        assert "tools" not in block, name
+        assert block.get("permission") == typed.get(name), name
+        assert not V._disabled("darkmoon_execute_command", rules + V._rules(block.get("permission"))), name
+    assert set(typed) <= set(cfg["agent"])
 
 
 def test_the_orchestrator_dispatches_natively():
@@ -162,6 +169,11 @@ def test_the_orchestrator_dispatches_natively():
 def test_no_runtime_filter_plugin(generated):
     """The fix is at the source: no plugin rewrites the agent options at runtime."""
     cfg, _, _ = generated
+    # R7-03: the EXACT list, as Pro has it (privacy, growth CTA, run identification): « no agent-options plugin » alone
+    # let any unexpected plugin into the generated configuration unseen
+    assert cfg["plugin"] == ["file:///opt/darkmoon/plugins/darkmoon-privacy.ts",
+                             "file:///opt/darkmoon/plugins/darkmoon-growth-cta.ts",
+                             "file:///opt/darkmoon/plugins/darkmoon-run-context.ts"]
     assert not [p for p in cfg["plugin"] if "agent-options" in p]
     assert not (ROOT / "conf" / "plugins" / "darkmoon-agent-options.ts").exists()
 

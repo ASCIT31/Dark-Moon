@@ -98,6 +98,14 @@ COPY conf/agents-shipped.sha256 /opt/darkmoon/agents-shipped.sha256
 # opencode fork sync cannot break it. Registered in opencode.json by apply-settings.sh.
 COPY conf/plugins/ /opt/darkmoon/plugins/
 
+# Privacy before the model: the two essential plugins are ALSO declared in OpenCode's managed configuration
+# (/etc/opencode/opencode.json, merged last and additively by OpenCode: config.ts « managed config », docs « Managed
+# settings »). The "plugin" list apply-settings.sh writes into ~/.config/opencode/opencode.json is replaced by the
+# "plugin" key of a user opencode.jsonc of the same directory; a managed plugin cannot be removed by any user or
+# project configuration. Same file URLs as in opencode.json: OpenCode loads each plugin once.
+COPY conf/opencode-managed.json /etc/opencode/opencode.json
+RUN chmod 0755 /etc/opencode && chmod 0444 /etc/opencode/opencode.json
+
 # ------------------------------------------------------------
 # Darkmoon MCP Server (embedded, CLEAN)
 # ------------------------------------------------------------

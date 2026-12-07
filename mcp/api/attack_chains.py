@@ -313,28 +313,6 @@ def sanitize_chain_fields(finding: Dict[str, Any], known_node_ids: Optional[Set[
     return warnings
 
 
-def dedup_group_id(campaign_id: str, key: str) -> str:
-    return "dup_" + hashlib.sha256(f"{campaign_id}\0{key}".encode("utf-8")).hexdigest()[:12]
-
-
-def apply_dedup(finding: Dict[str, Any], existing: List[Dict[str, Any]], campaign_id: str) -> None:
-    """Merge ``finding`` into the group of earlier findings with the same dedup_key.
-
-    The first finding of a key is the canonical one; later ones get
-    ``duplicate_of``. Every member carries ``dedup_group_id``. Nothing is
-    deleted: counts and existing fields are unchanged.
-    """
-    key = finding.get("dedup_key")
-    if not key:
-        return
-    gid = dedup_group_id(campaign_id, key)
-    first = next((v for v in existing if v.get("dedup_key") == key and v.get("id") != finding.get("id")), None)
-    finding["dedup_group_id"] = gid
-    if first is not None:
-        first["dedup_group_id"] = gid
-        finding["duplicate_of"] = first.get("duplicate_of") or first.get("id")
-
-
 # ---------------------------------------------------------------------------
 # 2. darkmoon-attack-chains/v1 block (finalisation)
 # ---------------------------------------------------------------------------

@@ -1,0 +1,2 @@
+{"index":{"_index":"packets-2027-01-15"}}
+{"timestamp":"1800000000000","layers":{"frame_time_epoch":["1800000000.000000000"],"frame_len":["86"],"frame_protocols":["eth:ethertype:ip:udp:someip"],"eth_src":["02:00:00:00:00:01"],"eth_dst":["02:00:00:00:00:02"],"eth_type":["0x0800"],"ip_src":["10.4.0.5"],"ip_dst":["224.224.224.245"],"ip_proto":["17"],"udp_srcport":["30490"],"udp_dstport":["30490"],"someip_serviceid":["0xffff"],"someip_methodid":["0x8100"],"someip_messagetype":["0x02"],"someipsd_entry_type":["0x01"],"someipsd_entry_serviceid":["0x1234"]}}

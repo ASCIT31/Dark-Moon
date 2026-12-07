@@ -4,7 +4,7 @@
 FROM golang:1.26-bookworm AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    GOTOOLCHAIN=local \
+    GOTOOLCHAIN=auto \
     GO111MODULE=on \
     GOWORK=off \
     GOPROXY=https://proxy.golang.org,direct \
@@ -122,6 +122,16 @@ RUN install -d \
 # ============================================================
 # STAGE 2 — CUDA DEVEL (GPU + CPU fallback)
 # ============================================================
+# ISO 15118-20 EXI decoder of the offline analyser: our thin CLI (ot/iso20/iso20_exi_decode.c) statically linked
+# against the official EVerest libcbv2g (Apache-2.0), pinned to v0.3.2. Only the binary reaches the runtime image.
+FROM alpine:3.20 AS cbv2g-build
+RUN apk add --no-cache gcc musl-dev git \
+ && git clone -q https://github.com/EVerest/libcbv2g.git /src \
+ && git -C /src checkout -q 03350be048b35b179905129005a97144a4bdcf93
+COPY ot/iso20/iso20_exi_decode.c /src/iso20_exi_decode.c
+RUN gcc -O2 -static -I /src/include -o /iso20-exi-decode /src/iso20_exi_decode.c \
+      /src/lib/cbv2g/common/*.c /src/lib/cbv2g/iso_20/iso20_CommonMessages_*.c
+
 FROM nvidia/cuda:13.1.0-devel-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -141,7 +151,7 @@ RUN sed -i 's|http://archive.ubuntu.com|http://fr.archive.ubuntu.com|g' /etc/apt
     libssl3 zlib1g libnghttp2-14 libidn2-0 libpsl5 \
     libkrb5-3 libssh2-1 libyaml-0-2 libreadline8 \
     libffi8 libgmp10 libncursesw6 libpcap0.8 \
-    hydra snmp openssh-client inotify-tools \
+    hydra snmp openssh-client inotify-tools bsdextrautils \
     \
     # requis pour pip / wheels
     build-essential pkg-config libffi-dev libssl-dev \
@@ -308,6 +318,61 @@ RUN ln -s /opt/darkmoon/python/bin/python3 /usr/local/bin/python \
 # Best effort: a failed install warns, it never breaks the toolbox build.
 RUN /opt/darkmoon/python/bin/pip3 install --no-cache-dir jefferson ubi_reader ansible-core \
  || echo "[WARN] jefferson / ubi_reader / ansible-core unavailable"
+
+# EV charging specialists (ocpp-csms, ocpi-roaming, iso15118-pnc, evse-device): only what the existing toolbox
+# cannot do — an OCPP message library (MIT), esptool (ESP32 charge-point firmware images), a WebSocket CLI and
+# testssl.sh (CSMS wss / OCPI https; needs hexdump = bsdextrautils above). Pinned; best effort like the block above.
+RUN /opt/darkmoon/python/bin/pip3 install --no-cache-dir ocpp==2.0.0 esptool==4.8.1 \
+ || echo "[WARN] ocpp / esptool unavailable"
+RUN curl -fsSL --max-redirs 5 -o /usr/local/bin/websocat \
+      "https://github.com/vi/websocat/releases/download/v1.14.0/websocat.x86_64-unknown-linux-musl" \
+ && echo "33a80fcbf2313e3c6e816ddafec333c1a04cc34464d4ba4970d938275775a12f  /usr/local/bin/websocat" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/websocat \
+ || { rm -f /usr/local/bin/websocat; echo "[WARN] websocat unavailable"; }
+RUN (git clone -q https://github.com/testssl/testssl.sh.git /opt/testssl \
+ && git -C /opt/testssl checkout -q ae939a9faa19e2e603673eb954ca0b2900b0798a \
+ && rm -rf /opt/testssl/.git && ln -sf /opt/testssl/testssl.sh /usr/local/bin/testssl.sh) \
+ || echo "[WARN] testssl.sh unavailable"
+# Offline artefact analyser of the passive OT / embedded specialists (pcap, candump, dbc, arxml, sros2, x509,
+# iso15118 logs, elf, ccsds). Python standard library only, no network. Reached through the ot_assess MCP workflow
+# only (sandboxed: nobody, no groups, prlimit, timeout) — deliberately not on the execute_command allow-list.
+COPY ot/bin/ot-offline /opt/darkmoon/ot/bin/ot-offline
+COPY ot/lib/darkmoon_ot/ /opt/darkmoon/ot/lib/darkmoon_ot/
+RUN sed -i 's/\r$//' /opt/darkmoon/ot/bin/ot-offline /opt/darkmoon/ot/lib/darkmoon_ot/*.py \
+ && chown -R root:root /opt/darkmoon/ot && chmod 0755 /opt/darkmoon/ot/bin/ot-offline \
+ && chmod 0755 /opt/darkmoon/ot/lib /opt/darkmoon/ot/lib/darkmoon_ot \
+ && chmod 0644 /opt/darkmoon/ot/lib/darkmoon_ot/*.py \
+ && /opt/darkmoon/ot/bin/ot-offline --help >/dev/null
+# Controlled non-destructive OT/EV probes (darkmoon_ot_probe): catalogued read / identification requests to an
+# operator-declared LAB scope only, run by the ot_probe MCP workflow as nobody (argv, empty env, prlimit, timeout)
+# under a socket-level wire guard. Standard library only. Not on the execute_command allow-list. Without
+# DARKMOON_OT_LAB_SCOPE in the MCP environment the tool refuses every call.
+COPY ot/bin/ot-probe /opt/darkmoon/ot/bin/ot-probe
+COPY ot/lib/darkmoon_ot_probe/ /opt/darkmoon/ot/lib/darkmoon_ot_probe/
+RUN sed -i 's/\r$//' /opt/darkmoon/ot/bin/ot-probe /opt/darkmoon/ot/lib/darkmoon_ot_probe/*.py \
+ && chown -R root:root /opt/darkmoon/ot && chmod 0755 /opt/darkmoon/ot/bin/ot-probe \
+ && chmod 0755 /opt/darkmoon/ot/lib/darkmoon_ot_probe && chmod 0644 /opt/darkmoon/ot/lib/darkmoon_ot_probe/*.py \
+ && (/opt/darkmoon/python/bin/python3 -I -B /opt/darkmoon/ot/bin/ot-probe >/dev/null; test $? -eq 7)
+COPY --from=cbv2g-build /iso20-exi-decode /opt/darkmoon/ot/bin/iso20-exi-decode
+# Passive dissection engine of ot_assess: tshark from the Wireshark team PPA (maintained 4.6 branch; jammy ships an
+# unpatched 3.6.2), signing key checked against its full fingerprint. Offline file dissection only: not on the
+# execute_command allow-list, run by ot_assess as nobody under prlimit; dumpcap removed (no live capture).
+RUN mkdir -p /etc/apt/keyrings \
+ && curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xA2E402B85A4B70CD78D8A3D9D875551314ECA0F0" \
+      -o /etc/apt/keyrings/wireshark-stable.asc \
+ && gpg --show-keys --with-colons /etc/apt/keyrings/wireshark-stable.asc | grep -q "^fpr:::::::::A2E402B85A4B70CD78D8A3D9D875551314ECA0F0:" \
+ && echo "deb [signed-by=/etc/apt/keyrings/wireshark-stable.asc] http://ppa.launchpadcontent.net/wireshark-dev/stable/ubuntu jammy main" \
+      > /etc/apt/sources.list.d/wireshark-stable.list \
+ && echo "wireshark-common wireshark-common/install-setuid boolean false" | debconf-set-selections \
+ && apt-get update -o Acquire::Retries=3 \
+ && apt-get install -y --no-install-recommends tshark=4.6.9-1~ubuntu22.04.0~ppa1 wireshark-common=4.6.9-1~ubuntu22.04.0~ppa1 \
+ && rm -f /usr/bin/dumpcap \
+ && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/wireshark-stable.list \
+ && tshark -v | head -1
+# Maintained decoders used by the offline analyser (CAN databases/ARXML, CAN logs, ELF). Pinned.
+RUN /opt/darkmoon/python/bin/pip3 install --no-cache-dir cantools==45.3.0 python-can==4.6.1 pyelftools==0.33 \
+ && /opt/darkmoon/python/bin/python3 -c "import cantools, can, elftools"
+
 
 # `httpx` must be the ProjectDiscovery prober (/usr/local/bin/httpx), but the python bin
 # dir comes first in PATH and the httpx *library* (pulled by many packages) installs a

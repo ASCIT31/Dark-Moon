@@ -45,6 +45,7 @@ OBSERVED_LINK = {
         "ranked": {"type": "boolean"}, "level": {"enum": ["observed", "inferred"] + LINK_STATES + D_LINK_STATES},
         "provenance": {"enum": ["inferred"]},
         "verification": VERIFICATION,
+        "proof_class": {"enum": ["hypothetical", "observed_in_evidence", "demonstrated"]},   # F6, additive
     },
 }
 
@@ -109,6 +110,7 @@ PATH = {
         "node_ids": STR_LIST, "note": {"type": ["string", "null"]}, "inference": INFERENCE,
         # weakest link of the path: declared_unverified < observed_flow < observed (R1-R3) < causal_necessity_demonstrated
         "level": PATH_LEVEL, "level_label": {"type": "string"},
+        "proof_class": {"enum": ["hypothetical", "observed_in_evidence", "demonstrated"]},   # F6, additive
         "assembly": {"type": "object", "properties": {"chains_stop": {"enum": [None, "count", "time", "depth"]}}},
     },
 }

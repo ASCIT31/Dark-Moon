@@ -1,0 +1,1 @@
+{"resource": {"type": "endpoint", "id": "e1"}, "pipelines": [{"id": 12, "authorized": true}], "allPipelines": {"authorized": false, "authorizedBy": null, "authorizedOn": null}}

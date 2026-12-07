@@ -891,6 +891,13 @@ def _exploit_origin(f: Dict[str, Any], reached: str, nodes: Dict[str, Dict[str, 
     return apps[0]["id"] if len(apps) == 1 else None
 
 
+def _link_proof_class(link: Dict[str, Any]) -> str:
+    """F6 (api/proof_class.py): « demonstrated » only for a link the server qualified on executions of the run ledger."""
+    from api.proof_class import link_class
+    refs = ((link.get("verification") or {}).get("evidence_refs") or {}) if isinstance(link, dict) else {}
+    return link_class(link.get("level", "observed"), refs.get("executions"))
+
+
 def derive_observed_input(nodes_list: Optional[List[Dict[str, Any]]], vulns: Optional[List[Dict[str, Any]]],
                           campaign_id: Optional[str] = None) -> Dict[str, Any]:
     """Observed derivation (R1/R2/R3). Returns {campaign_id, input:{scenarios, findings, groups}, links,
@@ -989,7 +996,6 @@ def derive_observed_input(nodes_list: Optional[List[Dict[str, Any]]], vulns: Opt
     # P7 fix 2 (flag DM_ARTIFACT_FINGERPRINTS): same R1 decisions without the O(F^2) scan. The credential slots and
     # inputs of each finding are indexed once by 8-grams; every candidate is verified with the exact same
     # predicate (`presents` / substring), so the index only prunes findings that cannot match.
-    from api import feature_flags
     fp_mode = feature_flags.enabled("DM_ARTIFACT_FINGERPRINTS")
     anon_index: Optional[Dict[str, List[Any]]] = None
     if fp_mode:
@@ -1310,6 +1316,8 @@ def derive_observed_input(nodes_list: Optional[List[Dict[str, Any]]], vulns: Opt
                 steps.append({"node_id": node_of(l["producers"][0]), "satisfied_by": satisfied_by,
                               "rationale": f"{l['kind']} {l['capability']}: {l['proof']}{also}",
                               "impact": {"rule": l["kind"], "capability": l["capability"], "level": l.get("level", "observed"),
+                                         # F6: proof class of the link (demonstrated only on ledger executions)
+                                         "proof_class": _link_proof_class(l),
                                          **({"reason": (l.get("verification") or {}).get("reason")} if l["kind"] == "D" else {})}})
 
         visit(objective, {objective})
@@ -1352,7 +1360,7 @@ def derive_observed_input(nodes_list: Optional[List[Dict[str, Any]]], vulns: Opt
             {"node_id": entry_node, "satisfied_by": [[r["consumer"]]], "rationale": f"exploitation of {r['consumer']} ({cat})",
              "impact": {"rule": "entry", "category": cat, "status": by_id[r["consumer"]]["v"].get("status")}},
             {"node_id": r["to_node_id"], "satisfied_by": [[r["consumer"]]], "rationale": f"R3 {r['capability']}: {r['proof']}",
-             "impact": {"rule": "R3", "capability": r["capability"]}},
+             "impact": {"rule": "R3", "capability": r["capability"], "proof_class": "observed_in_evidence"}},
         ], "reach")
     sinks = sorted({l["consumer"] for l in dependencies
                     if l["consumer"] not in feeds and l["consumer"] not in reached

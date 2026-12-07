@@ -1,0 +1,2 @@
+{"index":{"_index":"packets-2027-01-15"}}
+{"timestamp":"1800000000000","layers":{"frame_time_epoch":["1800000000.000000000"],"frame_len":["66"],"frame_protocols":["eth:ethertype:ecatf:ecat:ecat_mailbox"],"eth_src":["02:00:00:00:00:01"],"eth_dst":["ff:ff:ff:ff:ff:ff"],"eth_type":["0x88a4"],"ecat_cmd":["0x04","0x05"],"ecat_mailbox_type":["4"],"ecat_mailbox_foe_opmode":["0x02"]}}

@@ -36,7 +36,9 @@ class PortScanWorkflow(BaseWorkflow):
 
         Args:
             target: Single host or list of hosts
-            top_ports: 100 (fast), 1000 (thorough), or 0 for full scan
+            top_ports: 100 (fast: the 100 most common ports; also what 0 or any value up to 100 gives) or 1000
+                (thorough: the 1000 most common ports, for any value from 101 to 1000). A value above 1000 asks
+                for EVERY port: like ports="1-65535", it is refused by the OT process-port check.
             timeout: Total timeout in seconds (default: 300s)
             ports: Explicit ports / ranges instead of top_ports, e.g. "22,445,1883,5432-5433" or [22, 445]
 

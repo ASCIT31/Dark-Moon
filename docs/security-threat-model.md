@@ -152,6 +152,7 @@ Mesures :
 | Outils offensifs | Cœur du produit |
 | Root dans toolbox | Nécessaire |
 | Docker socket | Maîtrisé |
+| Aucun contrôle de destination côté serveur | Comme dans les versions précédentes, `execute_command` ne compare pas les hôtes visés au périmètre de la campagne. `TARGET`, `TARGETS=`, `OUT=` et les exclusions sont des **consignes** données aux agents, pas une isolation. Par défaut, comme en production, la toolbox a l’accès réseau complet de l’hôte (`network_mode: host`, `NET_RAW`/`NET_ADMIN`, socket Docker monté) et Darkmoon ne limite pas les destinations ; une isolation effective est à la charge de l’opérateur (hôte ou VM dédiée, réseau isolé ; une VM dédiée ne limite pas à elle seule les destinations : la restriction doit être effective hors de l’environnement contrôlé par Darkmoon, pare-feu ou réseau en amont), sachant que le socket Docker monté et `NET_ADMIN` contournent une isolation réalisée dans Docker et que les modifications de `docker-compose.yml` sont écrasées par une réinstallation. Restent appliqués côté serveur : whitelist d’outils, motifs interdits, refus des ports de procédés OT/EV |
 
 👉 Ces risques sont **connus, contrôlés et documentés**.
 
@@ -162,7 +163,7 @@ Mesures :
 - pas d’auto-propagation,
 - pas de persistance hors périmètre,
 - pas d’exploitation destructive,
-- pas d’exécution hors scope.
+- pas d’exécution hors scope demandée aux agents (consigne, pas une restriction technique : voir §7).
 
 ---
 
@@ -173,4 +174,4 @@ Darkmoon est :
 - défensif par conception,
 - contrôlé par architecture.
 
-👉 **La sécurité est une contrainte fondatrice, pas un ajout.**
+👉 **La sécurité est une contrainte fondatrice, pas un ajout.**

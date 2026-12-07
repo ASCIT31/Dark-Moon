@@ -36,6 +36,8 @@ jobs:
 
       - name: MCP server tests
         working-directory: mcp
+        env:
+          DM_PERF_SLACK: "2"   # hosted CI runners are ~2x slower than the dev boxes the perf gates were calibrated on
         run: python -m pytest tests -q
 
       - name: Terminal Explorer data adapter tests

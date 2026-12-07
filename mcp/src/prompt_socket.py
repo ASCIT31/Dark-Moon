@@ -9,7 +9,9 @@ and therefore shares the exact per-session vault used by the tool calls and by
 the local report renderer.
 
 Transport: a unix-domain socket with a trivial line protocol — the client sends
-one JSON object ``{"text": "...", "session_id": "..."}`` terminated by a newline,
+one JSON object ``{"text": "...", "session_id": "...", "parent": "..."}`` terminated by a newline
+(``parent`` = parent session of the user message, sent by the ``chat.message`` hook only; it tells an operator
+message from a sub-agent prompt written by the model),
 and receives one JSON object ``{"tokenized": "..."}`` terminated by a newline.
 A raw line protocol (rather than HTTP) is used because opencode's compiled Bun
 runtime honours ``node:net`` unix sockets but not ``fetch({unix})`` /
@@ -53,16 +55,18 @@ def _make_handler(tokenize_cb: TokenizeCallback):
                 if not raw:
                     return
                 line = raw.decode("utf-8", "replace").strip()
-                text, session_id = line, None
+                text, session_id, parent = line, None, None
                 if line.startswith("{"):
                     try:
                         obj = json.loads(line)
                         text = obj.get("text", "")
                         session_id = obj.get("session_id")
+                        parent = obj.get("parent") if isinstance(obj.get("parent"), str) else None
                     except json.JSONDecodeError:
                         pass  # treat the whole line as the text
                 try:
-                    tokenized = tokenize_cb(text, session_id)
+                    tokenized = (tokenize_cb(text, session_id, parent=parent) if parent is not None
+                                 else tokenize_cb(text, session_id))
                     payload = {"tokenized": tokenized}
                 except Exception as exc:  # never leak the prompt in the error
                     payload = {"error": exc.__class__.__name__}

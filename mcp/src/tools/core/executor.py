@@ -54,8 +54,7 @@ class GenericExecutor:
         verdict = classify(command)
         if verdict.blocked:
             return False, (
-                f"[REFUSED: {verdict.label}] This command cannot complete and would "
-                f"freeze the campaign.\n\nWHY: {verdict.why}\n\n"
+                f"[REFUSED: {verdict.label}] This command is not run.\n\nWHY: {verdict.why}\n\n"
                 f"DO THIS INSTEAD: {verdict.instead}\n\n"
                 "If two bounded attempts fail, record the vector as not-exploitable "
                 "and move on. Abandoning a dead end is a correct outcome."
@@ -188,13 +187,6 @@ class GenericExecutor:
             execution_result=result,
         )
 
-    def add_allowed_tool(self, tool_name: str):
-        """Add a tool to the allowed list."""
-        self.allowed_tools.add(tool_name)
-
-    def remove_allowed_tool(self, tool_name: str):
-        """Remove a tool from the allowed list."""
-        self.allowed_tools.discard(tool_name)
 
     def list_allowed_tools(self) -> List[str]:
         """Get list of allowed tools."""

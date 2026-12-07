@@ -1,0 +1,6 @@
+{"index":{"_index":"packets-2027-01-15"}}
+{"timestamp":"1800000000000","layers":{"frame_time_epoch":["1800000000.000000000"],"frame_len":["60"],"frame_protocols":["eth:ethertype:pn_rt:pn_dcp"],"eth_src":["00:0e:8c:00:00:01"],"eth_dst":["01:0e:cf:00:00:00"],"eth_type":["0x8892"],"pn_dcp_service_id":["5"],"pn_dcp_service_type":["0"],"pn_dcp_option":["255"]}}
+{"index":{"_index":"packets-2027-01-15"}}
+{"timestamp":"1800000001001","layers":{"frame_time_epoch":["1800000001.001000000"],"frame_len":["72"],"frame_protocols":["eth:ethertype:pn_rt:pn_dcp"],"eth_src":["00:1b:1b:00:00:02"],"eth_dst":["00:0e:8c:00:00:01"],"eth_type":["0x8892"],"pn_dcp_service_id":["5"],"pn_dcp_service_type":["1"],"pn_dcp_option":["2","2","1"],"pn_dcp_suboption_device_nameofstation":["plc-cell-01"],"pn_dcp_suboption_vendor_id":["0x002a"],"pn_dcp_suboption_device_id":["0x0401"],"pn_dcp_suboption_ip_ip":["192.168.0.10"]}}
+{"index":{"_index":"packets-2027-01-15"}}
+{"timestamp":"1800000002002","layers":{"frame_time_epoch":["1800000002.002000000"],"frame_len":["60"],"frame_protocols":["eth:ethertype:pn_rt:pn_dcp"],"eth_src":["00:0e:8c:00:00:01"],"eth_dst":["00:1b:1b:00:00:02"],"eth_type":["0x8892"],"pn_dcp_service_id":["4"],"pn_dcp_service_type":["0"],"pn_dcp_option":["2"],"pn_dcp_suboption_device_nameofstation":["rogue-name"]}}

@@ -1,0 +1,1 @@
+{"count": 3, "value": [{"id": "r1", "name": "api", "defaultBranch": "refs/heads/main"}, {"id": "r2", "name": "web", "defaultBranch": "refs/heads/main"}, {"id": "r3", "name": "archive", "isDisabled": true, "defaultBranch": "refs/heads/master"}]}

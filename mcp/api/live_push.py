@@ -22,7 +22,31 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-_OPENCODE_DB = Path.home() / ".local" / "share" / "opencode" / "opencode-dev.db"
+# The OpenCode session store (api/run_context.py): the file the OpenCode binary itself reports (DARKMOON_OPENCODE_DB,
+# exported by the entrypoint from `opencode db path`), else OpenCode's own naming (OPENCODE_DB, else « opencode.db »
+# of the released channel, else the single « opencode-<channel>.db »). Never the most recently modified file: a
+# historical « opencode-dev.db » left in darkmoon-settings by an older image must not be read in place of the live
+# store (prod Community hard-coded « opencode-dev.db », which the released image never writes, so every run fell back
+# to the MCP SESSION_ID and two campaigns merged into one). Fixed once per operation (run_context.frozen_db).
+# _OPENCODE_DB stays an explicit override (tests set it); None = resolve.
+_OPENCODE_DATA_DIR = Path(os.environ.get("OPENCODE_DATA_DIR", str(Path.home() / ".local" / "share" / "opencode")))
+_OPENCODE_DB: Optional[Path] = None
+
+
+def _resolve_opencode_db() -> Path:
+    from api import run_context
+    if _OPENCODE_DB is not None:
+        override = Path(_OPENCODE_DB)
+        if override.exists():
+            return override
+        return run_context.resolve_db_in_dir(override.parent) or override.parent / "opencode.db"
+    return run_context.resolve_db(_OPENCODE_DATA_DIR) or _OPENCODE_DATA_DIR / "opencode.db"
+
+
+def _opencode_db() -> Path:
+    """The store fixed for the current operation, else resolved now (a non-existent path when none)."""
+    from api import run_context
+    return run_context.frozen() or _resolve_opencode_db()
 
 
 def _run_campaign_frag(fallback: str) -> str:
@@ -41,10 +65,11 @@ def _run_campaign_frag(fallback: str) -> str:
     sub-agent merge are preserved. Falls back to the passed ``session_id`` when the
     opencode DB is unavailable (never worse than before).
     """
-    if not _OPENCODE_DB.exists():
+    db = _opencode_db()
+    if not db.exists():
         return fallback
     try:
-        conn = sqlite3.connect(str(_OPENCODE_DB), timeout=2)
+        conn = sqlite3.connect(str(db), timeout=2)
         try:
             cur = conn.execute(
                 "SELECT id FROM session WHERE parent_id IS NULL "
@@ -70,10 +95,11 @@ def _is_subagent_session(session_id: str) -> bool:
     Strategy: build a set of 8-char hex fragments from all sub-agent session IDs,
     then check if session_id appears in that set.
     """
-    if not _OPENCODE_DB.exists():
+    db = _opencode_db()
+    if not db.exists():
         return False
     try:
-        conn = sqlite3.connect(str(_OPENCODE_DB), timeout=2)
+        conn = sqlite3.connect(str(db), timeout=2)
         cur = conn.execute(
             "SELECT id FROM session WHERE parent_id IS NOT NULL"
         )
@@ -99,20 +125,13 @@ def _find_parent_campaign_id(session_id: str) -> Optional[str]:
     Strategy: look up the parent session_id from the DB, then find a campaign
     whose session_id matches an 8-char fragment of the parent session.
     """
-    if not _OPENCODE_DB.exists():
+    db = _opencode_db()
+    if not db.exists():
         return None
     try:
-        conn = sqlite3.connect(str(_OPENCODE_DB), timeout=2)
-        # Find the parent session_id for this sub-agent session
-        cur = conn.execute(
-            "SELECT parent_id FROM session WHERE parent_id IS NOT NULL"
-        )
-        all_parent_ids = [r[0] for r in cur.fetchall()]
-        conn.close()
-
         # Build set of 8-char fragments for this session_id to find its parent row
         # Then find which parent_id corresponds to our session_id
-        conn = sqlite3.connect(str(_OPENCODE_DB), timeout=2)
+        conn = sqlite3.connect(str(db), timeout=2)
         cur = conn.execute(
             "SELECT id, parent_id FROM session WHERE parent_id IS NOT NULL"
         )
@@ -403,19 +422,6 @@ def _sync_target_metadata_from_node(campaign: Dict[str, Any], node: Dict[str, An
         save_target(target)
 
 
-def _normalize_campaign_status(status: str) -> str:
-    normalized = str(status or "completed").strip().lower()
-    aliases = {
-        "cancelled": "aborted",
-        "canceled": "aborted",
-        "abort": "aborted",
-        "done": "completed",
-        "finish": "completed",
-        "finished": "completed",
-    }
-    return aliases.get(normalized, normalized)
-
-
 # -----------------------------------------------------------------------
 # 1. Init campaign — creates project/target/campaign skeleton
 # -----------------------------------------------------------------------
@@ -433,13 +439,24 @@ def _init_live_campaign_unlocked(
     os_info: str = "",
     campaign_kind: Optional[str] = None,
     run_frag: Optional[str] = None,
+    run_root: Optional[str] = None,
+    run_session: Optional[str] = None,
+    allow_target_dedup: bool = True,
+    privacy_vault_epoch: Optional[str] = None,
 ) -> Dict[str, str]:
     """
     Initialize a live campaign. Creates project + target + campaign skeleton.
     Rule: 1 project = 1 target.
     ``campaign_kind`` (optional): full | retest | short, recorded in the coverage signals.
-    ``run_frag`` (optional): the caller's run key (header or env, api/run_binding.py). None in Community today; when
-    present it names the campaign and binds it to the run (R4 S3, same rule as Pro).
+    ``run_frag`` (optional): the caller's run key (header, env, else the root session's key, api/run_binding.py and
+    api/run_context.py); when present it names the campaign and binds it to the run (R4 S3, same rule as Pro).
+    ``run_root`` / ``run_session`` (optional): the root OpenCode session of the run and the calling session, when the
+    call was identified (api/run_context.py; ``run_frag`` is then the root's run key). The campaign of that root is
+    reused whatever its date (``-s`` resume), a sub-agent's init merges into it, and the root is recorded.
+    D-PROD-1 (set by the MCP from the privacy vault): ``allow_target_dedup=False``: the target could not be established
+    (a placeholder of another vault generation or unknown): it is never matched to a stored target nor written over
+    one; the campaign the run resumes keeps its own. ``privacy_vault_epoch``: the vault generation the campaign's
+    placeholders belong to, fixed when the campaign is created (a resumed campaign keeps its own, or none).
     """
     if not is_safe_id(f"camp_x_{session_id}"):  # refused before anything is written (no orphan project/target)
         return {"error": f"invalid session_id {str(session_id)[:40]!r}"}
@@ -447,7 +464,21 @@ def _init_live_campaign_unlocked(
     from api import run_binding
     caller_key = run_binding.caller_run_key(run_frag, os.environ.get(run_binding.RUN_KEY_ENV))
     if not caller_key:
+        # no run context (manual MCP client, plugin disabled): the historical latest-root guess, but never while
+        # several OpenCode runs are active, where it would attach this campaign to an arbitrary one of them
+        # (AN-07) Only the other active roots that may be the caller block: a root whose campaign is finished
+        # (completed, aborted...) has ended its mission; one with an open campaign or none yet may be the caller.
+        from api import run_context
         _key = _run_campaign_frag(session_id)
+        _roots = run_context.active_root_ids(_opencode_db(), datetime.now(timezone.utc).timestamp() * 1000)
+        if _roots is not None and len(_roots) >= 2:
+            from api.coverage_signals import TERMINAL
+            _blocking = run_context.blocking_roots(_roots, _key, load_campaigns(), TERMINAL)
+            if _blocking:
+                logging.getLogger(run_context.LOGGER).warning(
+                    "run-context ambiguous tool=dashboard_init_campaign active_roots=%d blocking=%d: refused",
+                    len(_roots), len(_blocking))
+                return {"status": "error", "error": run_context.AMBIGUOUS_ERROR}
         _bound = next((c for c in load_campaigns() if not c.get("is_subagent")
                        and str(c.get("session_id", "")) == _key and c.get(run_binding.BOUND_FIELD)), None)
         if _bound is not None:
@@ -459,12 +490,64 @@ def _init_live_campaign_unlocked(
     ports = ports or []
     technologies = technologies or []
 
+    # The run's existing campaign when the call was identified (any date: a session resumed another day keeps it)
+    # Only a campaign still OPEN is resumed (-s, a sub-agent, a retried init): once finalised (completed, aborted...)
+    # a new init from the same root session is a new mission and opens a new campaign (W18 M3: never re-open a
+    # finalised campaign, never mix two missions' findings, target or report).
+    run_campaign = None
+    run_campaigns: List[Dict[str, Any]] = []
+    if run_root and caller_key:
+        from api.coverage_signals import TERMINAL
+        run_campaigns = [c for c in load_campaigns() if str(c.get("session_id") or "") == caller_key
+                         and c.get(run_binding.BOUND_FIELD) and not c.get("is_subagent")]
+        run_campaign = next((c for c in sorted(run_campaigns, key=lambda c: str(c.get("date") or ""), reverse=True)
+                             if str(c.get("status") or "running").lower() not in TERMINAL), None)
+        if not run_campaigns:
+            # (AN-18) A run resumed after an update (-s): its campaign was opened before W15 under the historical key
+            # of its root (first 8 characters of the root session id), unbound. Its own root adopts it, still open,
+            # instead of opening a second campaign; no other run can (another root has another historical key).
+            from api import run_context as _rc
+            _open = [c for c in load_campaigns() if not c.get("is_subagent") and not c.get(run_binding.BOUND_FIELD)
+                     and str(c.get("status") or "running").lower() not in TERMINAL
+                     and c.get("root_session_id") in (None, "", run_root)]
+            _legacy = [c for c in _open if str(c.get("session_id") or "") == _rc.historical_key(run_root)]
+            _proven = False
+            if not _legacy and _open:
+                # (R-04) The production image keyed its campaigns on the MCP process id, not on the root: such a
+                # campaign is adopted only when OpenCode's store proves it is this run's (an init of this run returned
+                # exactly its id, no other run names it). Not marked legacy: D1 reads it as the run's open campaign, as
+                # it read the new campaign opened here before. Without proof nothing is guessed: a new campaign.
+                _ids = _rc.campaigns_returned_to_run(_opencode_db(), run_root, [c.get("id") for c in _open])
+                _legacy = [c for c in _open if c.get("id") in _ids]
+                _proven = bool(_legacy)
+            if _legacy:
+                run_campaign = sorted(_legacy, key=lambda c: str(c.get("date") or ""), reverse=True)[0]
+                _old_key = run_campaign.get("session_id")
+                if not _proven:
+                    run_campaign["legacy_session_id"] = _old_key
+                run_campaign["session_id"] = caller_key
+                run_campaign["root_session_id"] = run_root
+                run_binding.mark_bound(run_campaign, caller_key)
+                save_campaign(run_campaign)
+                logging.getLogger(run_binding.LOGGER).info(
+                    "run-binding adopted campaign=%s legacy_key=%s caller_key=%s"
+                    + (" proof=init-output" if _proven else ""), run_campaign.get("id"), _old_key, caller_key)
+                run_campaigns = [run_campaign]
+
     resolved_target = None
+    if not allow_target_dedup and not target_id:
+        # D-PROD-1: an undetermined target never names a stored one; the campaign this init resumes keeps its own
+        # (keyless: the campaign of the historical key, as resolved below)
+        _own = run_campaign if (run_root and caller_key) else load_campaign(
+            f"camp_{today}_{caller_key or _run_campaign_frag(session_id)}")
+        if _own and _own.get("target_id"):
+            target_id = _own["target_id"]
+            project_id = project_id or _own.get("project_id")
 
     if target_id:
         resolved_target = load_target(target_id)
 
-    if not resolved_target:
+    if not resolved_target and allow_target_dedup:
         resolved_target = find_target_by_host_or_ip(target_host, target_ip)
 
     if resolved_target:
@@ -517,8 +600,9 @@ def _init_live_campaign_unlocked(
     existing_target = load_target(target_id)
     if existing_target:
         existing_target["project_id"] = project_id
-        existing_target["host"] = target_host
-        existing_target["ip"] = target_ip
+        if allow_target_dedup:  # D-PROD-1: an undetermined target never replaces the stored one
+            existing_target["host"] = target_host
+            existing_target["ip"] = target_ip
         existing_target["ports"] = ports
         existing_target["technologies"] = technologies
         existing_target["os"] = os_info
@@ -542,12 +626,14 @@ def _init_live_campaign_unlocked(
             "last_seen": now,
         })
 
-    # Check if this session is a sub-agent
-    is_subagent = _is_subagent_session(session_id)
+    # Check if this session is a sub-agent (identified call: exact parent chain; else the historical guess)
+    is_subagent = (run_session != run_root) if run_root else _is_subagent_session(session_id)
 
     # If sub-agent: reuse the parent campaign instead of creating a new one
     parent_campaign_id = None
-    if is_subagent:
+    if is_subagent and run_root:
+        parent_campaign_id = run_campaign.get("id") if run_campaign else None
+    elif is_subagent:
         parent_campaign_id = _find_parent_campaign_id(session_id)
         # R4 S3: the opencode-DB guess never puts nodes into a campaign the caller may not write into
         if parent_campaign_id and not run_binding.write_decision(load_campaign(parent_campaign_id),
@@ -584,7 +670,15 @@ def _init_live_campaign_unlocked(
         }
 
     run_frag = caller_key or _run_campaign_frag(session_id)
-    campaign_id = f"camp_{today}_{run_frag}"
+    campaign_id = run_campaign["id"] if run_campaign else f"camp_{today}_{run_frag}"
+    if run_root and not run_campaign and any(c.get("id") == campaign_id for c in run_campaigns):
+        # today's id of this run key belongs to a finalised campaign: a distinct id, still ending with the run key
+        n = 2
+        while any(c.get("id") == f"camp_{today}-{n}_{run_frag}" for c in run_campaigns):
+            n += 1
+        campaign_id = f"camp_{today}-{n}_{run_frag}"
+    if run_root:
+        is_subagent = False  # the record is the run's campaign, opened by whichever session of the run came first
 
     campaign = {
         "id": campaign_id,
@@ -620,12 +714,23 @@ def _init_live_campaign_unlocked(
         run_binding.guard("dashboard_init_campaign", campaign_id, _prior, caller_key)
         return run_binding.refusal(campaign_id)
     run_binding.mark_bound(campaign, caller_key)
+    if _prior and _prior.get("legacy_session_id"):   # AN-18: the pre-update key of an adopted campaign is kept
+        campaign["legacy_session_id"] = _prior["legacy_session_id"]
+    # D-PROD-1: the generation of the campaign's placeholders is the one it was created under (none: never restored)
+    _epoch = _prior.get("privacy_vault_epoch") if _prior is not None else privacy_vault_epoch
+    if _epoch:
+        campaign["privacy_vault_epoch"] = _epoch
     if _prior and isinstance(_prior.get("coverage_signals"), dict):
         campaign["coverage_signals"] = _prior["coverage_signals"]
         campaign["date"] = _prior.get("date") or campaign["date"]
     # a record that predates coverage signals never gets any; Community = single-user TUI: the run's root session
     # is the latest one when the campaign key is not a session prefix
     coverage_signals.on_init(campaign, campaign_kind, create=_prior is None, latest_root_fallback=True)
+    if run_root:  # identified run: its exact root, not the latest-root guess
+        campaign["root_session_id"] = run_root
+        _sig = campaign.get("coverage_signals")
+        if isinstance(_sig, dict) and (_prior is None or not _sig.get("root_session_id")):
+            _sig["root_session_id"] = run_root
     # maintenance windows (advisory in Community): evaluated once, when the campaign is created; outside the owner's
     # policy the server logs a WARNING and records it here; the campaign goes on and the model is told nothing
     if _prior and isinstance(_prior.get("maintenance_check"), dict):
@@ -1305,6 +1410,13 @@ def _generate_report_from_db(
         A(f"| **Endpoint** | {_md_code(ep_d)} |\n")
         if v.get("plugin_or_component"):
             A(f"| **Component** | {_md_inline(v['plugin_or_component'], cell=True)} |\n")
+        try:   # F6: validation type (server proof class)
+            from api.proof_class import finding_label as _fl
+            _val = _fl(v)
+        except Exception:
+            _val = None
+        if _val:
+            A(f"| **Validation** | {_md_inline(_val, cell=True)} |\n")
         A(f"| **Discovered by** | {_md_code(v.get('discovered_by_agent','N/A'))} |\n")
         A(f"| **Discovered at** | {_md_inline(v.get('discovered_at','N/A'), cell=True)} |\n\n")
 
@@ -1546,8 +1658,14 @@ def _abort_campaign_unlocked(campaign_id: str, duration_seconds: int = 0, execut
 # parallel agents never lose a finding nor truncate a file.
 # -----------------------------------------------------------------------
 
+def _frozen_store():
+    """One OpenCode store for the whole operation (an MCP call already fixed it; a direct call fixes it here)."""
+    from api import run_context
+    return run_context.frozen_db(_resolve_opencode_db)
+
+
 def init_live_campaign(*args, **kwargs) -> Dict[str, str]:
-    with locked("store"):
+    with _frozen_store(), locked("store"):
         return _init_live_campaign_unlocked(*args, **kwargs)
 
 
@@ -1562,12 +1680,12 @@ def push_infra_node(campaign_id: str, node: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def finalize_campaign(*args, **kwargs) -> Dict[str, Any]:
-    with locked("store"):
+    with _frozen_store(), locked("store"):
         return _finalize_campaign_unlocked(*args, **kwargs)
 
 
 def abort_campaign(campaign_id: str, duration_seconds: int = 0, executive_summary: str = "") -> Dict[str, Any]:
-    with locked("store"):
+    with _frozen_store(), locked("store"):
         return _abort_campaign_unlocked(campaign_id, duration_seconds, executive_summary)
 
 

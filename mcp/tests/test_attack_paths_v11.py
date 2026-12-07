@@ -104,3 +104,14 @@ def test_no_path_no_insight(monkeypatch):
     doc = build_paths(camp, nodes, edges, [], now=NOW)
     ins = doc["insights"]
     assert ins["paths_considered"] == 0 and ins["choke_points"] == [] and ins["critical_assets"] == []
+
+
+def test_an_25_a_weak_authentication_is_not_an_authentication_bypass():
+    """AN-25 (audit E-04): the B2-S6 aliases apply to stored campaigns too. A weak / insecure authentication (no lockout)
+    is not a bypass: it never drives an inferred takeover path, as in production; the strict synonyms still do."""
+    from api.attack_paths_inferred import CATEGORY_ALIASES, classify
+    v = {"status": "confirmed", "severity": "high", "title": "Weak authentication: no lockout after failed logins"}
+    for cat in ("weak_authentication", "insecure_authentication", "Weak Authentication"):
+        assert classify(dict(v, category=cat)) is None and cat.lower().replace(" ", "_") not in CATEGORY_ALIASES
+    assert classify(dict(v, category="missing_authentication", title="Admin API reachable without auth")) == "I-CRED"
+    assert classify(dict(v, category="unauthenticated_write", title="Configuration writable")) == "I-DATA"

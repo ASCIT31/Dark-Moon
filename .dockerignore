@@ -1,0 +1,8 @@
+# Build context hygiene (counter-audit AN-22): dev artefacts never enter an image
+.git
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.mypy_cache
+**/.hypothesis
