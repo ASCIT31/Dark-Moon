@@ -15,6 +15,7 @@ heredocs, inline interpreter code, nuclei template selection, zgrab2 modules), t
 """
 import pathlib
 import re
+import os
 import time
 from unittest.mock import MagicMock
 
@@ -451,11 +452,16 @@ def _best(fn, arg, runs=3):
         best = min(best, time.perf_counter() - t)
     return best
 
+# DM_PERF_SLACK (CI sets 2 for slower hosted runners; unset locally = 1): keep the local gate tight while
+# tolerating hosted-runner variance. Single-rule linear-time budget on 50 KB (classify timing is pinned in
+# test_guard_it_no_false_positive); the intent is linear time, not an absolute SLA.
+_RULE_BUDGET = 0.2 * float(os.environ.get("DM_PERF_SLACK", "1") or 1)
+
 
 @pytest.mark.parametrize("name", sorted(ADVERSARIAL))
 def test_rule_is_fast_on_50kb_adversarial_input(name):
     # the rule alone (classify() also runs the historical rules: their own timing is pinned elsewhere)
-    assert _best(otport.RULE[1].search, ADVERSARIAL[name]) < 0.2, name
+    assert _best(otport.RULE[1].search, ADVERSARIAL[name]) < _RULE_BUDGET, name
 
 
 # ── run_workflow (review W19 m3): the typed workflows build their own commands; their destinations get the same check
