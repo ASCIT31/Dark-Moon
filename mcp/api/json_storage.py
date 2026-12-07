@@ -363,47 +363,10 @@ def load_all_vulnerabilities() -> List[Dict[str, Any]]:
     return all_vulns
 
 
-def load_vulnerability(vuln_id: str) -> Optional[Dict[str, Any]]:
-    """Load a single vulnerability by ID (scans all files)."""
-    for v in load_all_vulnerabilities():
-        if v.get("id") == vuln_id:
-            return v
-    return None
-
-
 def save_vulnerabilities(campaign_id: str, vulns: List[Dict[str, Any]]) -> None:
     """Save vulnerabilities for a campaign."""
     path = vulnerabilities_path(campaign_id)
     _write_json(path, vulns)
-
-
-# ---------------------------------------------------------------------------
-# Vulnerability helpers
-# ---------------------------------------------------------------------------
-
-def _normalize_vulnerability_status(status: Any) -> str:
-    return str(status or "unconfirmed").strip().lower()
-
-
-def _is_open_vulnerability(vuln: Dict[str, Any]) -> bool:
-    status = _normalize_vulnerability_status(vuln.get("status"))
-    return status not in {"remediated", "resolved", "closed", "fixed"}
-
-
-def count_open_vulnerabilities_for_campaign(campaign_id: str) -> int:
-    """Open findings of one campaign (exec_core: quarantined / false-positive findings are counted nowhere)."""
-    from api.exec_core import stats as _core_stats
-    return len(_core_stats.open_findings(load_vulnerabilities(campaign_id)))
-
-
-def count_open_vulnerabilities_for_target(target_id: str) -> int:
-    """Distinct open weaknesses of the target's reference campaign (last complete, else latest), as in Pro.
-    It used to sum every campaign of the target, counting a weakness found by three campaigns three times."""
-    from api.exec_core import project as _core_project, stats as _core_stats
-    ref = _core_project.reference_campaign([c for c in load_campaigns() if c.get("target_id") == target_id])
-    if not ref:
-        return 0
-    return len(_core_stats.open_fingerprints(load_vulnerabilities(ref.get("id", "")), target_id))
 
 
 # ---------------------------------------------------------------------------
@@ -440,12 +403,6 @@ def load_report_content(report_path: str) -> Optional[str]:
             return found.read_text(encoding="utf-8")
     return None
 
-
-def list_reports() -> List[str]:
-    """List all report filenames."""
-    if REPORTS_DIR.exists():
-        return [f.name for f in store_files(REPORTS_DIR, "*.md")]
-    return []
 
 # ---------------------------------------------------------------------------
 # Lookup helpers

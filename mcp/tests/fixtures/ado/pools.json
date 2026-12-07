@@ -1,0 +1,1 @@
+{"count": 2, "value": [{"id": 1, "name": "Azure Pipelines", "isHosted": true}, {"id": 9, "name": "onprem-builders", "isHosted": false, "autoProvision": true, "autoUpdate": true}]}

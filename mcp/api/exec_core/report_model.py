@@ -895,6 +895,8 @@ def _attack_paths(ap: Optional[Dict[str, Any]], titles: Dict[str, str], annex: D
                               ", ".join(text(titles.get(f) or f, 80) for f in fids) or "-"])
             psub: List[Dict[str, Any]] = [{"type": "paragraph", "text": (
                 f"{leg[kind]['label']} · provenance {text(p.get('provenance')) or 'unknown'}"
+                + (f" · validation: {_PATH_PROOF.get(p.get('proof_class'), text(p.get('proof_class')))}"
+                   if p.get("proof_class") else "")
                 + (" · interrupted by a retest" if p.get("status") == "interrupted_by_retest" else ""))}]
             if p.get("note"):
                 psub.append({"type": "paragraph", "text": text(p.get("note"), 400)})
@@ -987,6 +989,9 @@ def _detailed_findings(listed: List[Dict[str, Any]], cvss: Dict[str, Dict[str, A
                 if key == "mitre_attack_id" and v.get("mitre_attack_name"):
                     val += f" {text(v.get('mitre_attack_name'), 120)}"
                 facts.append({"label": lab, "value": val})
+        _val = _validation_label(v)
+        if _val:   # F6: how the weakness was shown (server proof class), beside the status
+            facts.append({"label": "Validation", "value": _val})
         facts.append({"label": "Discovered by", "value": text(v.get("discovered_by_agent")) or "N/A"})
         if v.get("discovered_at"):
             facts.append({"label": "Discovered at", "value": text(v.get("discovered_at"))})
@@ -1104,6 +1109,103 @@ def _limitations(score: Dict[str, Any], assessment: Optional[Dict[str, Any]], ca
 # ── assembly ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+# ── F6 / B2: validation type of findings and paths, OT / IoT / EV section ─────────────────────────────────────────
+OT_SPECIALISTS = ("industrial-ics", "building-automation", "scada-industrial-data", "ev-charging", "ocpp-csms",
+                  "ocpi-roaming", "iso15118-pnc", "evse-device", "azure-devops", "embedded-vehicle-systems",
+                  "wireless-iot", "robotics-autonomous-systems", "aerospace-embedded")
+_PATH_PROOF = {"demonstrated": "demonstrated on operations recorded by the server",
+               "observed_in_evidence": "observed in the findings' evidence (server rule)",
+               "hypothetical": "hypothetical (declared or inferred, not demonstrated)"}
+_SIGNALS_HEAD = re.compile(r"signals? (?:detected|identified) but not pursued", re.I)
+
+
+# same texts as api/proof_class.FINDING_LABELS (exec_core stays pure: checked equal by tests/test_x3_evidence_proofclass)
+FINDING_PROOF_LABELS = {
+    "observed_in_artefact": "Observed in a provided artefact (not reproduced on a target)",
+    "identified_live": "Identified on the live target",
+    "confirmed_lab": "Confirmed on the operator's lab / simulator",
+    "consequence_demonstrated": "Consequence demonstrated",
+}
+IDENTIFIED_DECLARED_PROOF_LABEL = "Identified"   # AN-24: api/proof_class.IDENTIFIED_DECLARED_LABEL
+
+
+def _validation_label(v: Dict[str, Any]) -> Optional[str]:
+    """Report text of a stored finding's server proof class (None for a finding stored before the field existed)."""
+    cls = v.get("proof_class") if isinstance(v, dict) else None
+    if cls not in FINDING_PROOF_LABELS:
+        return None
+    out = FINDING_PROOF_LABELS[cls]
+    if v.get("proof_basis") == "declared":
+        if cls == "identified_live":   # AN-24: « on the live target » only on the server's own facts (basis ledger)
+            out = IDENTIFIED_DECLARED_PROOF_LABEL
+        out += " · declared by the agent, not verified by the server"
+    if v.get("environment_class") in ("lab", "simulator", "production"):
+        out += f" · environment: {v['environment_class']}"
+    return out
+
+
+def _unpursued_signals(summary: Any) -> List[str]:
+    """Rows of the « signals detected but not pursued » table the orchestrator writes in its summary (agent text)."""
+    lines = str(summary or "").splitlines()
+    out: List[str] = []
+    on = False
+    for ln in lines:
+        if _SIGNALS_HEAD.search(ln):
+            on = True
+            continue
+        if not on:
+            continue
+        if ln.lstrip().startswith("#"):
+            break
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")] if ln.strip().startswith("|") else []
+        if not cells or set("".join(cells)) <= set("-: ") or cells[0].lower() == "signal":
+            continue
+        out.append(" · ".join(text(c, 120) for c in cells if c))
+        if len(out) >= 20:
+            break
+    return out
+
+
+def _ot_section(campaign: Dict[str, Any], findings: List[Dict[str, Any]], score: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    cov = score.get("assessment_coverage") or {}
+    dispatched = [text(a) for a in cov.get("specialised_agents") or cov.get("agents_dispatched") or []]
+    dispatched += [text(a.get("agent")) for a in campaign.get("agents_dispatched") or [] if isinstance(a, dict)]
+    delegated = sorted({a for a in dispatched if a in OT_SPECIALISTS})
+    ot = [v for v in findings if text(v.get("discovered_by_agent")) in OT_SPECIALISTS
+          or v.get("proof_class") in ("observed_in_artefact", "confirmed_lab")]
+    if not delegated and not ot:
+        return None
+    rows = [[text(v.get("title"), 120), text(v.get("discovered_by_agent")) or "-", text(v.get("status")) or "-",
+             _validation_label(v) or "not recorded (finding stored before the validation field)"] for v in ot]
+    blocks: List[Dict[str, Any]] = [{"type": "paragraph", "text": (
+        "Specialist work on OT / IoT / EV / DevOps surfaces. Validation is the server proof class: a weakness seen "
+        "only in an artefact the operator provided is never reported as confirmed or exploited.")}]
+    if rows:
+        blocks.append({"type": "table", "id": "ot-findings", "columns": ["Finding", "Agent", "Status", "Validation"],
+                       "rows": rows, "source": "findings + api/proof_class"})
+    nt: List[str] = []
+    for v in ot:
+        if v.get("proof_class") == "observed_in_artefact":
+            nt.append(f"{text(v.get('title'), 120)}: live verification NOT TESTED (observed in a provided artefact only)")
+    envs = sorted({text(v.get("environment_class")) for v in ot if v.get("environment_class")})
+    if "production" in envs:
+        nt.append("Live OT probes: NOT TESTED — environment class production (darkmoon_ot_probe refused by the server)")
+    with_findings = {text(v.get("discovered_by_agent")) for v in ot}
+    for a in delegated:
+        if a not in with_findings:
+            nt.append(f"{a}: delegated, no finding recorded (tested without result, or NOT TESTED: see its report)")
+    blocks.append({"type": "subsection", "id": "ot-not-tested", "title": "Not tested",
+                   "blocks": [{"type": "list", "items": nt or ["Nothing recorded as not tested by the server."]}]})
+    blocks.append({"type": "subsection", "id": "ot-delegations", "title": "Delegations",
+                   "blocks": [{"type": "list", "items": [f"{a}" for a in delegated] or
+                               ["No OT / IoT / EV specialist session recorded by the server."]}]})
+    sig = _unpursued_signals(campaign.get("executive_summary"))
+    blocks.append({"type": "subsection", "id": "ot-unpursued-signals", "title": "Signals detected but not pursued",
+                   "blocks": [{"type": "list", "items": sig or ["None listed by the orchestrator."]},
+                              {"type": "note", "text": "Listed by the orchestrator in its summary (agent text)."}]})
+    return {"type": "subsection", "id": "ot-iot-ev", "title": "OT / IoT / EV specialist work", "blocks": blocks}
+
+
 def build(inp: Dict[str, Any]) -> Dict[str, Any]:
     """The report model of one campaign. ``inp`` (all precomputed by the edition's storage adapter):
 
@@ -1165,6 +1267,9 @@ def build(inp: Dict[str, Any]) -> Dict[str, Any]:
                               text(inp.get("masking")) or "Evidence is reproduced as stored."),
         _limitations(score, assessment, campaign, edition),
     ]
+    ot = _ot_section(campaign, findings, score)
+    if ot:   # additive: only for a campaign with OT / IoT / EV / DevOps specialist work
+        sections[1]["blocks"].append(ot)
     status = str(campaign.get("status") or "").lower()
     return {
         "schema_version": SCHEMA_VERSION,

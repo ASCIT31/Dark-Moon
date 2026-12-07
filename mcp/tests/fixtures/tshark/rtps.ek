@@ -1,0 +1,2 @@
+{"index":{"_index":"packets-2027-01-15"}}
+{"timestamp":"1800000000000","layers":{"frame_time_epoch":["1800000000.000000000"],"frame_len":["95"],"frame_protocols":["eth:ethertype:ip:udp:rtps"],"eth_src":["02:00:00:00:00:01"],"eth_dst":["02:00:00:00:00:02"],"eth_type":["0x0800"],"ip_src":["10.5.0.5"],"ip_dst":["239.255.0.1"],"ip_proto":["17"],"udp_srcport":["40000"],"udp_dstport":["7400"],"rtps_sm_id":["0x15"]}}

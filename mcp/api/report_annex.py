@@ -893,6 +893,7 @@ def findings_sections(vulns: List[Dict[str, Any]]) -> List[str]:
                        ("CVSS vector", v.get("cvss_vector")), ("Status", v.get("status")),
                        ("Category", v.get("category")), ("Endpoint", v.get("endpoint")), ("MITRE ATT&CK", attack or None),
                        ("ISO 27001", v.get("iso27001_control")), ("IEC 62443-3-3", iec), ("CVE / CWE", v.get("cve")), ("Component", v.get("plugin_or_component")),
+                       ("Validation", _validation(v)),
                        ("Discovered by", v.get("discovered_by_agent")), ("Discovered at", v.get("discovered_at"))):
             if val not in (None, "", []):
                 cell = md_cell(val, 300)
@@ -934,3 +935,12 @@ def build_annex(ap: Dict[str, Any], infra: Dict[str, Any], fw: Optional[Dict[str
             "figures": ["attack-paths", "infrastructure"], "content": "\n\n".join(parts) + "\n",
             "written_report": written, "status": (campaign or {}).get("status"),
             "note": None if written else status_note((campaign or {}).get("status"))}
+
+
+def _validation(v):
+    """F6: the server proof class of a finding, as report text (None for an older finding)."""
+    try:
+        from api.proof_class import finding_label
+        return finding_label(v)
+    except Exception:  # noqa: BLE001
+        return None

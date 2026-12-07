@@ -30,7 +30,7 @@ override (account, time, reason) in the executive document and in the report's m
 VERSION = "1.5.2"
 
 MANIFEST = {
-    "actions.py": "9203d28185153ad3efa7cbf362d7be65be695b71e317f588e8eaad84886c8ff6",
+    "actions.py": "1fc2acf6b0f3442d6fa9744156b5bafb928ae86f4c464cc93337e84d265d85ff",
     "executive.py": "1ccc4fa04b91e3c77edf98d589c15b4ed3dadfd49d3eb656eb92390b5541ac61",
     "framework_catalogues.py": "7ee0f2b3f95688f4091ba7725c925c95b1a1e5addf5b07d2d64e346872752cda",
     "frameworks_assess.py": "c40adeeb6fc7d81ee3ecb091999f62359ad28a94d6858c5b13dd48b571f19e39",
@@ -40,8 +40,8 @@ MANIFEST = {
     "profile.py": "4d0152d460be573fd09aef0026b49c7150f4e90c12021fd62a5c28bf0a5c04bc",
     "project.py": "897ea6c825ad270ed3648cee4e452d74dae2d73b26b501ce58b8bf19bfe27b88",
     "report_markdown.py": "7509e63bb754f552d794e5aa43b4c2dee04d1ca5ed934fff40d2fd131e7bd2da",
-    "report_model.py": "3896cc9a55f55aed16dfe45d137f260f5e7797b6af4bf55081b52397b7a31af3",
-    "retest.py": "8430f27f3f8caf028f6c396faa430927c0efc74094746f921d69994cced66482",
+    "report_model.py": "754daca399943b819b0a9e1732673e0f5a9f4a52f25b866900fa43af188cb3ee",
+    "retest.py": "83428bd3dc2f174b97f7c1d0ad48c1527b3b2de53cbbbda5f413a1fd6e0f6537",
     "score.py": "c1f784c00919f791110f6f3eff6726b80a703b2d2fcf73de2f274269d3354869",
     "static_text.py": "520a0d1bc0b1203f0d2c4c5aa76f9dded6c4b8af80018ae6b78855270cd2b5c2",
     "stats.py": "42af8a28a0f30946551d2fac6cbfb20901071155376df2ddea5c207671b03c12",

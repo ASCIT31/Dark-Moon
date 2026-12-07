@@ -5,7 +5,7 @@ export GOSUMDB="${GOSUMDB:-sum.golang.org}"
 
 set -euo pipefail
 # Empêche le téléchargement auto d'un toolchain Go différent
-export GOTOOLCHAIN=local
+export GOTOOLCHAIN=auto
 # Evite les warnings/erreurs "buildvcs"
 export GOFLAGS="${GOFLAGS:-} -buildvcs=false"
 
@@ -105,7 +105,7 @@ fi
 # 3) ---- rbac-police — DOC OFFICIELLE: go install ----
 msg "rbac-police …"
 
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/PaloAltoNetworks/rbac-police@latest
 
 RBAC_POLICE_BIN="$(go env GOPATH)/bin/rbac-police"
@@ -119,7 +119,7 @@ fi
 # 4) ---- naabu — DOC OFFICIELLE: go install (v2) ----
 msg "naabu …"
 
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/projectdiscovery/naabu/v2/cmd/naabu@latest
 
 NAABU_BIN="$(go env GOPATH)/bin/naabu"
@@ -133,7 +133,7 @@ fi
 # 5) ---- httpx — DOC OFFICIELLE: go install ----
 msg "httpx …"
 
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 
 HTTPX_BIN="$(go env GOPATH)/bin/httpx"
@@ -146,7 +146,7 @@ fi
 
 # 6) katana — DOC OFFICIELLE: go install
 msg "katana …"
-CGO_ENABLED=1 GO111MODULE=on GOTOOLCHAIN=local \
+CGO_ENABLED=1 GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/projectdiscovery/katana/cmd/katana@latest
 KATANA_BIN="$(go env GOPATH)/bin/katana"
 if [ -x "$KATANA_BIN" ]; then
@@ -159,7 +159,7 @@ fi
 
 # 8) nuclei — DOC OFFICIELLE: go install (module v3)
 msg "nuclei …"
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
 NUCLEI_BIN="$(go env GOPATH)/bin/nuclei"
 if [ -x "$NUCLEI_BIN" ]; then
@@ -171,7 +171,7 @@ fi
 
 # 9) zgrab2 — DOC OFFICIELLE: go install (binaire cmd/zgrab2)
 msg "zgrab2 …"
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/zmap/zgrab2/cmd/zgrab2@latest
 ZGRAB2_BIN="$(go env GOPATH)/bin/zgrab2"
 if [ -x "$ZGRAB2_BIN" ]; then
@@ -183,7 +183,7 @@ fi
 
 # 10) ffuf — fuzzer / directory & parameter discovery
 msg "ffuf …"
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/ffuf/ffuf/v2@latest
 
 FFUF_BIN="$(go env GOPATH)/bin/ffuf"
@@ -198,7 +198,7 @@ fi
 # 11) subfinder — DOC OFFICIELLE: go install (module v2)
 msg "subfinder …"
 
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
 
 SUBFINDER_BIN="$(go env GOPATH)/bin/subfinder"
@@ -212,7 +212,7 @@ fi
 
 # 12) kube-bench — DOC OFFICIELLE: go install
 msg "kube-bench …"
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/aquasecurity/kube-bench@latest
 
 KUBE_BENCH_BIN="$(go env GOPATH)/bin/kube-bench"
@@ -225,7 +225,7 @@ fi
 
 # 13) grpcurl — DOC OFFICIELLE: go install
 msg "grpcurl …"
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest
 
 GRPCURL_BIN="$(go env GOPATH)/bin/grpcurl"
@@ -307,7 +307,7 @@ rm -f "$TMP_KUBECTL"
 # 16) ---- waybackurls — DOC OFFICIELLE: go install ----
 msg "waybackurls …"
 
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/tomnomnom/waybackurls@latest
 
 WAYBACKURLS_BIN="$(go env GOPATH)/bin/waybackurls"
@@ -341,7 +341,7 @@ export LIGHTPANDA_DISABLE_TELEMETRY=true
 # ------------------------------------------------------------------
 msg "vulnx …"
 
-GO111MODULE=on GOTOOLCHAIN=local \
+GO111MODULE=on GOTOOLCHAIN=auto \
   go install github.com/projectdiscovery/cvemap/cmd/vulnx@latest
 
 VULNX_BIN="$(go env GOPATH)/bin/vulnx"

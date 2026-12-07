@@ -46,7 +46,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // One newline-delimited JSON round-trip over the MCP's local unix socket.
 // Resolves the tokenized text (or null for an empty/invalid reply); REJECTS on a
 // connection error so the caller can retry while the MCP is still starting up.
-function tokenizeOnce(text: string): Promise<string | null> {
+// `parent` (chat.message only): parent session of the user message ("" = root session).
+function tokenizeOnce(text: string, parent?: string): Promise<string | null> {
   return new Promise((resolve, reject) => {
     let settled = false
     let buf = ""
@@ -63,7 +64,7 @@ function tokenizeOnce(text: string): Promise<string | null> {
       else reject(err ?? new Error("socket error"))
     }
     sock.setTimeout(15000, () => finish(false, null, new Error("timeout")))
-    sock.on("connect", () => sock.write(JSON.stringify({ text }) + "\n"))
+    sock.on("connect", () => sock.write(JSON.stringify({ text, ...(parent !== undefined ? { parent } : {}) }) + "\n"))
     sock.setEncoding("utf8")
     sock.on("data", (chunk: string) => {
       buf += chunk
@@ -81,10 +82,10 @@ function tokenizeOnce(text: string): Promise<string | null> {
   })
 }
 
-async function tokenize(text: string): Promise<string | null> {
+async function tokenize(text: string, parent?: string): Promise<string | null> {
   for (let i = 0; i < RETRIES; i++) {
     try {
-      return await tokenizeOnce(text) // reached the socket → done (even if null)
+      return await tokenizeOnce(text, parent) // reached the socket → done (even if null)
     } catch {
       await sleep(RETRY_DELAY_MS) // socket not up yet → wait and retry
     }
@@ -94,14 +95,18 @@ async function tokenize(text: string): Promise<string | null> {
 
 type TextPart = { type?: string; text?: string }
 
-async function tokenizeParts(parts: TextPart[] | undefined) {
+// `parent` (chat.message only): the PARENT session of the user message. The MCP uses it to tell an operator message
+// from a sub-agent prompt (parent set), which the task tool creates with a model-written prompt: only placeholders
+// minted from an operator message count as operator-supplied. `parent` is "" for a root session and undefined when it
+// could not be read.
+async function tokenizeParts(parts: TextPart[] | undefined, parent?: string) {
   if (!Array.isArray(parts)) return
   const failOpen = FAIL_OPEN.has((process.env["DARKMOON_PROMPT_TOKENIZE_FALLBACK"] ?? "").toLowerCase())
   for (const part of parts) {
     if (part?.type !== "text" || typeof part.text !== "string" || part.text.length === 0) continue
     let safe: string | null = null
     try {
-      safe = await tokenize(part.text)
+      safe = await tokenize(part.text, parent)
     } catch {
       safe = null
     }
@@ -131,14 +136,38 @@ async function tokenizeParts(parts: TextPart[] | undefined) {
 //     request as a belt-and-braces re-tokenization of the whole message list.
 // Both hooks are present and identical in ASCIT31/opencode and upstream
 // anomalyco/opencode. Tokenization is idempotent, so running both is harmless.
-export const DarkmoonPrivacyPlugin = async () => {
+const PARENT_LOOKUP_MS = 3000
+
+// Parent session id of `sessionID` through opencode's own SDK client (handed to every plugin): "" = root session,
+// undefined = unknown (no client, error, timeout).
+async function parentOf(ctx: any, sessionID: unknown): Promise<string | undefined> {
+  if (typeof sessionID !== "string" || !sessionID || !ctx?.client?.session?.get) return undefined
+  try {
+    const res: any = await Promise.race([
+      ctx.client.session.get({ path: { id: sessionID } }),
+      new Promise((resolve) => setTimeout(() => resolve(undefined), PARENT_LOOKUP_MS)),
+    ])
+    const info = res?.data
+    if (!info || typeof info !== "object") return undefined
+    return typeof info.parentID === "string" ? info.parentID : ""
+  } catch {
+    return undefined
+  }
+}
+
+export const DarkmoonPrivacyPlugin = async (ctx?: any) => {
   return {
     "chat.message": async (
-      _input: unknown,
-      output: { parts?: TextPart[] },
+      input: { agent?: string; sessionID?: string } | undefined,
+      output: { message?: { agent?: string; sessionID?: string }; parts?: TextPart[] },
     ) => {
       if (!enabled()) return
-      await tokenizeParts(output?.parts)
+      const agent = output?.message?.agent ?? input?.agent
+      const parent =
+        typeof agent === "string" && agent
+          ? await parentOf(ctx, input?.sessionID ?? output?.message?.sessionID)
+          : undefined
+      await tokenizeParts(output?.parts, parent)
     },
     "experimental.chat.messages.transform": async (
       _input: unknown,

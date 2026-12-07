@@ -98,8 +98,33 @@ def _red(text: Any, limit: int = 300) -> str:
     return redact_text(text, limit)[0]
 
 
+# B2-S6: the category words the OT / IoT / EV / DevOps specialists use for the same weakness classes, mapped onto the
+# categories the rules above read. Without it, the SAME confirmed weakness drove an inferred path or not depending on a
+# lexical choice no card prescribes (« missing_authentication » 0 path, « authentication_bypass » 1 path). Only
+# synonyms of an existing class are listed: a plain cleartext protocol (no credential) maps to nothing. AN-25: STRICT
+# synonyms only — the aliases also apply to campaigns stored before them (paths are recomputed at read). A WEAK or
+# insecure authentication (no lockout, weak hash) still requires authenticating: it is not a bypass, and mapping it
+# onto authentication_bypass inferred a takeover path that neither prod nor the evidence supports. The write /
+# control words stay mapped onto broken_access_control: the specialist cards prescribe them for exactly that class.
+CATEGORY_ALIASES = {
+    **{c: "authentication_bypass" for c in (
+        "missing_authentication", "no_authentication", "authentication_missing", "unauthenticated_access",
+        "anonymous_access", "unauthenticated_session", "missing_authentication_for_critical_function")},
+    **{c: "broken_access_control" for c in (
+        "unauthenticated_write", "unauthenticated_command", "unauthenticated_control", "unauthorized_write",
+        "missing_authorization", "missing_access_control", "insecure_direct_control", "unrestricted_write",
+        "write_access_without_authentication")},
+    **{c: "hardcoded_credentials" for c in (
+        "cleartext_credentials", "plaintext_credentials", "credentials_in_cleartext", "cleartext_password",
+        "plaintext_password", "hardcoded_key", "hardcoded_keys", "hardcoded_secret", "embedded_credentials",
+        "embedded_key", "hard_coded_credentials", "shared_key", "static_key")},
+    **{c: "default_credentials" for c in ("default_password", "vendor_default_credentials", "factory_credentials")},
+}
+
+
 def _cat(v: Dict[str, Any]) -> str:
-    return re.sub(r"[\s-]+", "_", str(v.get("category") or "").strip().lower())
+    c = re.sub(r"[\s-]+", "_", str(v.get("category") or "").strip().lower())
+    return CATEGORY_ALIASES.get(c, c)
 
 
 def _status(v: Dict[str, Any]) -> str:

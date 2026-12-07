@@ -85,16 +85,6 @@ def push_warnings(refs: Iterable[Any], stored: List[Dict[str, Any]], self_id: st
     return out
 
 
-def resolve_refs(refs: Iterable[Any], earlier: List[Dict[str, Any]], self_id: str) -> Tuple[List[str], List[str]]:
-    """(resolved ids, warnings) against ``earlier`` — kept for callers of round 4; validate() resolves lazily."""
-    ids, warnings = [], []
-    for r in clean_refs(refs):
-        fid, st = resolve_one(r, earlier, self_id)
-        if fid and fid not in ids:
-            ids.append(fid)
-    return ids, push_warnings(refs, earlier, self_id)
-
-
 # ---------------------------------------------------------------------------- ATT&CK: a PLAUSIBILITY filter
 # What this is (round 5, round4-critique A1/A2): the tactics come from labels the AGENT wrote. Checking their order is a
 # plausibility filter, NOT a validation of the link — measured on a real Juice Shop campaign, the round-4 table accepted
@@ -177,10 +167,6 @@ def tactics_info(finding: Dict[str, Any], b: Optional[Dict[str, Any]] = None) ->
     if a.get("status") == "ok" and a.get("possible_tactics"):
         return [t["shortname"] for t in a["possible_tactics"]], "checked"
     return [], "unchecked"          # a tag exists (ICS / Mobile technique id…) but no tactic can be read: kept, warned
-
-
-def tactics_of(finding: Dict[str, Any], b: Optional[Dict[str, Any]] = None) -> List[str]:
-    return tactics_info(finding, b)[0]
 
 
 def coherent(src: Iterable[str], dst: Iterable[str]) -> bool:

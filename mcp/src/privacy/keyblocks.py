@@ -558,7 +558,7 @@ def mask_known_key_fragments(text: str, windows: Dict[str, str], size: int = 16)
 
 _SECRET_WORD = re.compile(
     r"(?:passwords?|passwd|passphrase|pass|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token"
-    r"|credentials?|private[_-]?key|secret[_-]?key)$", re.IGNORECASE)
+    r"|auth[_-]?key|authkey|group[_-]?key|credentials?|private[_-]?key|secret[_-]?key)$", re.IGNORECASE)
 _SEP_CHARS = re.compile(r"[-+=─━┼╪╬├┤┌┐└┘┬┴╞╡│| \t]+")
 
 

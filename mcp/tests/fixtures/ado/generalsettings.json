@@ -1,0 +1,1 @@
+{"enforceJobAuthScope": false, "enforceJobAuthScopeForReleases": true, "enforceReferencedRepoScopedToken": false, "enforceSettableVar": true, "statusBadgesArePrivate": true, "publishPipelineMetadata": false}

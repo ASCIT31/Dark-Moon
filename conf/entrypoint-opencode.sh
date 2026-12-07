@@ -81,7 +81,33 @@ if [ -z "$(ls -A "$WORKFLOWS_DIR" 2>/dev/null)" ]; then
 
   log "Workflows seeded successfully"
 else
-  log "Workflows dir already populated → skip"
+  # An upgrade adds the workflows a newer image ships without ever overwriting a file
+  # already there (customised or not): only MISSING files are copied.
+  for wf in "$DEFAULT_WORKFLOWS"/*.py; do
+    [ -e "$wf" ] || continue
+    dest="$WORKFLOWS_DIR/$(basename "$wf")"
+    if [ ! -e "$dest" ]; then
+      cp -a "$wf" "$dest" && log "Workflow added from image: $(basename "$wf")"
+    fi
+  done
+  # AN-09: the registry and the base class are ENGINE code of the image, not workflows: run_workflow's gates (OT process
+  # ports, privacy gateway) live in list_workflows.py. An install seeded by an older image must run the engine of THIS
+  # image, or those gates are silently absent. A copy that differs is first kept aside (<name>.bak-<date>, not a .py:
+  # never loaded) then replaced; workflows (shipped or user, customised or not) are never touched.
+  for engine in list_workflows.py base.py __init__.py; do
+    src="$DEFAULT_WORKFLOWS/$engine"; dest="$WORKFLOWS_DIR/$engine"
+    [ -f "$src" ] || continue
+    if [ ! -e "$dest" ] || ! cmp -s "$src" "$dest"; then
+      if [ -e "$dest" ]; then
+        bak="$dest.bak-$(date '+%Y%m%d-%H%M%S')"
+        cp -a "$dest" "$bak" || fatal "Cannot back up workflow engine file: $engine"
+        log "NOTICE: workflow engine file $engine differs from this image: previous copy kept as $(basename "$bak")"
+      fi
+      cp -a "$src" "$dest" || fatal "Cannot refresh workflow engine file: $engine"
+      log "Workflow engine file refreshed from image: $engine"
+    fi
+  done
+  log "Workflows dir already populated → kept (missing shipped workflows added, engine files refreshed)"
 fi
 
 #######################################
@@ -145,6 +171,20 @@ done &
 # MCP boot and opencode below, so both inherit it. Honours DARKMOON_NO_TELEMETRY.
 export DARKMOON_GROWTH_DIR="${DARKMOON_GROWTH_DIR:-/root/.local/share/opencode/.darkmoon-growth}"
 mkdir -p "$DARKMOON_GROWTH_DIR" 2>/dev/null || true
+
+#######################################
+# OpenCode session store used by this container (run identification)
+#######################################
+# The MCP attributes each call to its OpenCode run through the session store (mcp/api/run_context.py). Ask the
+# OpenCode binary which file it uses (its channel and OPENCODE_DB decide: « opencode.db » for the released build) rather
+# than guessing from the files present: an « opencode-dev.db » left by an older image must never be read instead.
+if [ -z "${DARKMOON_OPENCODE_DB:-}" ]; then
+  _dm_db="$(timeout 20 /usr/local/bin/opencode db path 2>/dev/null </dev/null | tail -n 1 | tr -d '\r')" || _dm_db=""
+  case "$_dm_db" in
+    /*.db) export DARKMOON_OPENCODE_DB="$_dm_db"; log "OpenCode session store: $_dm_db" ;;
+    *) log "WARNING: OpenCode session store not reported; the MCP falls back to OpenCode's naming rule" ;;
+  esac
+fi
 
 #######################################
 # Persistent Darkmoon MCP (issue #40, section 3)

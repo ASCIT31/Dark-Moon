@@ -148,6 +148,12 @@ if [ -f "$DF" ]; then
 else bad "Dockerfile.opencode not found"; fi
 [ -x "$REPO/tools/opencode-branding-test.sh" ] && ok "tools/opencode-branding-test.sh present" || bad "tools/opencode-branding-test.sh missing/not executable"
 
+# ---- RT-14 (ported from Pro, lot X5): the model never gets a shell. opencode's native bash/edit/write/... must be
+#      denied for EVERY agent (apply-settings.sh permission block + agent front-matter); read limited by path.
+echo "[RT-14] opencode native tools denied (no shell in the opencode container)"
+if python3 "$REPO/tools/agent-build/validate.py" --opencode-permissions >/dev/null 2>&1; then ok "native bash/edit/write/glob/grep/webfetch… denied for every agent, read path-limited"
+else bad "an agent can use an opencode native exec/write tool (run tools/agent-build/validate.py --opencode-permissions)"; fi
+
 echo
 if [ "$fail" -eq 0 ]; then echo "RESULT: PASS — no regression in $(basename "$REPO")."; exit 0
 else echo "RESULT: FAIL — $fail invariant(s) broken in $(basename "$REPO")."; exit 1; fi

@@ -22,15 +22,11 @@ DECLARED_UNVERIFIED = "declared_unverified"
 OBSERVED_FLOW = "observed_flow"
 CAUSAL = "causal_necessity_demonstrated"
 STATES = (DECLARED_UNVERIFIED, OBSERVED_FLOW, CAUSAL)
-STATE_RANK = {DECLARED_UNVERIFIED: 0, OBSERVED_FLOW: 1, CAUSAL: 2}
 STATE_LABELS = {
     DECLARED_UNVERIFIED: "Declared by the agent · not verified by the server",
     OBSERVED_FLOW: "Observed flow — the server recorded the value flowing from A's execution to B's successful execution",
     CAUSAL: "Necessity demonstrated — refused without the value, accepted with it, both recorded",
 }
-REASONS = ("not_declared", "cross_run", "unknown_execution", "execution_after_push", "no_execution_ids",
-           "value_not_consumed", "ambiguous_origin", "exogenous_value", "consumer_not_success", "duplicate_finding",
-           "cycle", "depth_exceeded")
 OUTCOMES = ("success", "refused", "unknown")
 OUTCOME_BASES = ("http_2xx", "http_refused", "refusal_signature", "exit_nonzero", "exit0_expected_output", "none")
 # defence in depth (Phase 4): an outcome counts only with a basis that can support it; anything else is « unknown »
@@ -346,8 +342,6 @@ def _necessity(fp: str, eb: Dict[str, Any], keys: List[str], run: List[Dict[str,
 DECLARED_BY_AGENT = "declared_by_agent"
 INVALIDATED = "invalidated"
 REJECTED_DECLARATION = "rejected_declaration"
-D_STATES = (DECLARED_BY_AGENT, OBSERVED_FLOW, CAUSAL)
-D_STATE_RANK = {DECLARED_BY_AGENT: 0, OBSERVED_FLOW: 1, CAUSAL: 2}
 D_STATE_LABELS = {
     DECLARED_BY_AGENT: "Declared by the agent · not verified by the server",
     OBSERVED_FLOW: STATE_LABELS[OBSERVED_FLOW],

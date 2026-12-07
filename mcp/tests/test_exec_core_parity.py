@@ -34,7 +34,7 @@ CORE = MCP / "api" / "exec_core"
 FIXTURES = MCP / "tests" / "fixtures" / "exec_core"
 VENDORED = MCP.parent / "conf" / "plugins" / "darkmoon-explorer" / "_vendor" / "exec_core"
 
-INIT_SHA256 = "4bd0955f4c00503ea21023ed6808c3002088824f5dae97a806f91fc00532eaa8"
+INIT_SHA256 = "754359dd9d92f36f34f1daac124c8649f0f66a51d5e6982a0f4b4121805dd5a6"
 SHARED_SHA256 = {
     "coverage_signals.py": "709bde05795a7b5f0ed83d0b700933542f14fa697c0dbba8755abf653e3bdb1f",
     "exec_score.py": "94e6bd24282becd2e382dc02556cd4ae90eea7ba5b898473516d112615b3bd94",

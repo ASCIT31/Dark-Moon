@@ -23,7 +23,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 SCHEMA_VERSION = "darkmoon-frameworks/v1"
 DATA = Path(__file__).parent / "frameworks_data"
@@ -761,12 +761,6 @@ def ebios_view(paths_doc: Any, vulns: Any, context: Any = None, scope: Any = Non
                        "with_validated_likelihood": sum(1 for c in candidates if _d(c["likelihood"].get("validated"))),
                        "with_risk_level": sum(1 for c in candidates if c["risk"]), "unlinked_vulnerabilities": len(unlinked)},
             "issues": issues, "disclaimer": EBIOS_DISCLAIMER, "likelihood_note": LIKELIHOOD_NOTE}
-
-
-def path_link_keys(paths_doc: Any, vulns: Any, nodes: Any = None) -> Set[str]:
-    """Link keys of every open path of one campaign (used to validate owner links across a project)."""
-    eb = ebios_view(paths_doc, vulns, None, None, None, nodes)
-    return {c["link_key"] for c in eb["candidate_paths"]} | {c["link_key"] for c in eb["single_step_paths"]}
 
 
 # ---------------------------------------------------------------------------

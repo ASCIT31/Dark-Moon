@@ -8,9 +8,8 @@ requiring manual registration in server.py.
 import importlib
 import inspect
 import logging
-import os
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Union, get_type_hints
+from typing import Dict, Any, List, Optional
 
 from src.docker_client import DarkmoonDockerClient
 from src.privacy import CommandGateway, PrivacyVault
@@ -373,6 +372,24 @@ class WorkflowRegistry:
                         "reason": privacy_result.reason,
                     })
                 converted_params = privacy_result.resolved or {}
+
+            # Audit F2 / review W19 m3: the OT process-port check of execute_command, on the rehydrated destination
+            # parameters (the workflow's own commands do not go through execute_command).
+            try:
+                from src.execution_guard_otport import WORKFLOW_INSTEAD, workflow_refusal
+            except ImportError:
+                # AN-10: this file lives on the Community ./workflows volume and outlives the image. An OLDER image
+                # (rollback) ships no OT gate at all (no execution_guard_otev either): it runs its workflows as it always
+                # did. An image that ships the gate but cannot load it is broken: refused (fail-closed).
+                import importlib.util
+                if importlib.util.find_spec("src.execution_guard_otev") is not None:
+                    return finish({"success": False, "refused": True,
+                                   "error": "[REFUSED: ot-process-port] OT process-port check unavailable in this image"})
+                workflow_refusal = None
+            _ot = workflow_refusal(workflow, method, converted_params) if workflow_refusal else ""
+            if _ot:
+                return finish({"success": False, "refused": True, "error": f"[REFUSED: ot-process-port] {_ot}",
+                               "message": WORKFLOW_INSTEAD})
 
             result = workflow_method(**converted_params)
             return finish(result)

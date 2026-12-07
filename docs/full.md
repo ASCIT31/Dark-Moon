@@ -45,6 +45,11 @@ A platform that allows you to conduct a complete penetration testing campaign
   - [II.9. Where to modify what (summary)](#ii9-where-to-modify-what-summary)
   - [II.10. Quick summary](#ii10-quick-summary)
   - [II.11. Clipboard & Terminal (OSC 52)](#ii11-clipboard--terminal-osc-52)
+  - [II.12. Updating, resuming a session and rolling back](#ii12-updating-resuming-a-session-and-rolling-back)
+    - [II.12.a Before an update](#ii12a-before-an-update)
+    - [II.12.b Updating](#ii12b-updating)
+    - [II.12.c Resuming a session (-s)](#ii12c-resuming-a-session--s)
+    - [II.12.d Rolling back to the previous images](#ii12d-rolling-back-to-the-previous-images)
 - [III. Uses](#iii-uses)
   - [III.1. Prompt Examples](#iii1-prompt-examples)
 - [IV. Architecture](#iv-architecture)
@@ -232,7 +237,10 @@ statement in the signed report.
 (including `TARGET`, `CREDS`, `TOKEN`) **before** the model sees it, through a local socket of the same MCP process,
 so the placeholders it returns are the ones the gateway rehydrates during the run. It fails closed: if the tokenizer
 is unavailable after its retries, the text is replaced by a marker instead of being sent, unless
-`DARKMOON_PROMPT_TOKENIZE_FALLBACK=open`. `DARKMOON_PROMPT_TOKENIZE=0` disables it.
+`DARKMOON_PROMPT_TOKENIZE_FALLBACK=open`. `DARKMOON_PROMPT_TOKENIZE=0` disables it. The MCP also refuses to open a
+campaign for a run whose tokenization socket received nothing (plugin absent, e.g. replaced by a user
+`opencode.jsonc`); this check sees the effect afterwards: it guarantees neither that the plugin is active for every
+session nor that the first request of a session was tokenized.
 
 **Known limit.** Only values the detectors recognise are replaced. A secret in a shape they do not recognise can still
 reach the model provider; use a local model when that matters.
@@ -981,6 +989,47 @@ What you can do:
 
 [Back to Summary](#summary)
 
+### OT/EV lab probes (`darkmoon_ot_probe`, `.opencode.env`)
+
+The OT/EV specialists (industrial-ics, building-automation, scada-industrial-data, ev-charging, iso15118-pnc,
+robotics-autonomous-systems) can send **catalogued, non-destructive read / identification requests** (Modbus reads,
+S7 / EtherNet/IP / BACnet / KNX / OPC UA identification, one HTTP GET, an OCPP WebSocket handshake) to a **lab** you
+authorise. Writes, commands, actuation and fuzzing do not exist in the tool. It is **disabled** unless you declare the
+lab in `.opencode.env`, then `darkmoon restart`:
+
+```
+# lab networks / hosts (comma or space separated). RFC 1918 / ULA networks (at most /16, /48); a public address only
+# as a single host (/32, /128). One invalid entry disables the tool.
+DARKMOON_OT_LAB_SCOPE=10.20.0.0/24,192.168.56.10
+# optional: non-standard ports, per protocol (default = the standard port: modbus 502, s7 102, enip 44818,
+# iec61850 102, bacnet 47808, knx 3671, opcua 4840, http/ocpp 80 and 443). Ports 20000 (DNP3) and 2404
+# (IEC 104) are always refused.
+DARKMOON_OT_LAB_PORTS=modbus=5020,ocpp=9000
+# optional budgets: frames per device (50), ms between two probes of a device (1000), frames per MCP server (500)
+DARKMOON_OT_LAB_MAX_FRAMES=50
+DARKMOON_OT_LAB_MIN_INTERVAL_MS=1000
+DARKMOON_OT_LAB_MAX_TOTAL_FRAMES=500
+# REQUIRED to probe: the class of the environment you assess (lab | simulator | production). Unset = production,
+# where darkmoon_ot_probe refuses every call even with a lab scope (NIST SP 800-53 CA-8: no active test on production).
+DARKMOON_ENVIRONMENT_CLASS=lab
+```
+
+Notes: declare only lab / simulator networks — the scope is your declaration, Darkmoon cannot check that a network is
+a lab, and a read can still load a fragile real controller. Do not put the Darkmoon containers' own network in the
+scope. The Toolbox runs on the host network: the host's addresses and loopback are refused, so target the lab
+container's IP (not a port published on the host). Emergency stop: `docker exec darkmoon touch
+/run/darkmoon-ot-probe.STOP`. This is not a kernel isolation: other tools of the Toolbox can still reach the same
+networks; the guarantee is about what this tool can emit.
+
+**Validation type of a finding (proof class, server field).** Every finding carries `proof_class`, shown as
+« Validation » in the report: `observed_in_artefact` (seen only in an artefact you provided: never reported as
+confirmed or exploited, its status is capped to « to confirm »), `identified_live`, `confirmed_lab` (a probe answered
+in an environment declared `lab` or `simulator`) or `consequence_demonstrated` (exploited). The class the agent
+declares is only ever lowered by the server, per finding: without a ledger it is never above `identified_live` (declared), and a finding whose evidence only cites `darkmoon_ot_assess` is `observed_in_artefact`. Community has no run ledger: the proof class of a finding is the agent's declaration (labelled « declared »), capped by the rules below. Each probe answer and finding also records the
+`environment_class`. A link between two findings, and an attack path, is `demonstrated` only when the server qualified
+it on operations of the run ledger; otherwise it is `observed_in_evidence` (server rule on the findings' evidence) or
+`hypothetical`.
+
 ### Prompt caching best practices (`.opencode.env`)
 
 Prompt caching is a **provider-side** feature. On Darkmoon's long autonomous runs the invariant context (system prompt, playbook, tool definitions) repeats every turn, so caching lets the provider bill that stable prefix at its cheaper cache-read rate instead of re-charging it in full each turn — but it only fires when the provider is declared with its **native** SDK, so `.opencode.env` decides whether you pay the full input price or the cached price. DarkMoon publishes **no reduction figure**: the actual saving depends entirely on your provider's pricing, your workload and how stable the prefix stays.
@@ -1124,6 +1173,12 @@ When executed, `install.sh` performs the following operations:
    ```
 
    This removes cached build layers that could cause inconsistent builds.
+
+   > [!WARNING]
+   > `docker builder prune -f` empties the build cache of the **whole Docker host**, not only Darkmoon's: other
+   > projects built on the same machine lose their cached layers (their next build is slower; no image, container or
+   > volume is removed by this step). On a shared host, run `install.sh` when this is acceptable. An update does not
+   > need `install.sh` ([II.12](#ii12-updating-resuming-a-session-and-rolling-back)).
 
 5. **Rebuilds all images from scratch**
 
@@ -1284,7 +1339,7 @@ Any flag after the URL switches to Bug Bounty mode automatically.
 |------|-------------|---------|
 | `PROGRAM="name"` | Program name (report header) | `PROGRAM="Acme BB 2026"` |
 | `TARGETS=a,b,...` | Additional in-scope assets | `TARGETS=*.acme.com,API:https://api.acme.com` |
-| `OUT=a,b,...` | Out-of-scope (never touched) | `OUT=payments.acme.com,10.0.0.0/8` |
+| `OUT=a,b,...` | Out-of-scope (instruction to the agents, see below) | `OUT=payments.acme.com,10.0.0.0/8` |
 | `EXCLUDE=a,b,...` | Attacks to skip (free-text, LLM interprets) | `EXCLUDE=dom-xss,clickjacking,CWE-352` |
 | `FOCUS=a,b,...` | Attacks to prioritize (free-text, LLM interprets) | `FOCUS=sqli,rce,ssrf,idor` |
 | `CREDS=r:u:p,...` | Test credentials (role:user:pass[@url]) | `CREDS=admin:admin@test.com:Pass1@http://t/login` |
@@ -1294,6 +1349,17 @@ Any flag after the URL switches to Bug Bounty mode automatically.
 | `FORMAT=type` | Report output format | `standard` / `h1` / `bugcrowd` / `custom` |
 | `RULES="r1;r2"` | Engagement rules (semicolon-separated) | `RULES="POC only;no real data"` |
 | `SAFE_HARBOR=yn` | Safe harbor applies | `yes` / `no` |
+
+**Scope is an instruction, not an isolation.** `TARGET`, `TARGETS=` and `OUT=` tell the agents what to test and what
+to leave alone; the server does not check the destination of the commands it runs (`execute_command`), as in previous
+releases. By default, as in production, the Toolbox has the host's full network access (`network_mode: host`, with
+`NET_RAW` / `NET_ADMIN` and the Docker socket mounted) and Darkmoon does not limit destinations; exclusions and
+`TARGET` are instructions to the agents. An operator who requires effective isolation must provide it himself
+(dedicated host or VM, isolated network); a dedicated VM alone does not limit destinations: the restriction must be
+enforced outside the environment Darkmoon controls (upstream firewall or network). Note that the mounted Docker socket and `NET_ADMIN` bypass an isolation
+built inside Docker, and that changes to `docker-compose.yml` are overwritten by a reinstallation. What stays
+enforced by the server: the tool whitelist, the blocked command patterns and the industrial refusals (OT / EV process ports), and
+`darkmoon_ot_probe` only answers inside `DARKMOON_OT_LAB_SCOPE`.
 
 ##### EXCLUDE / FOCUS — Free-Form
 
@@ -1814,6 +1880,166 @@ If pasting does **not** give you `osc52-test`, your terminal is dropping OSC 52.
 
 [Back to Summary](#summary)
 
+## II.12. Updating, resuming a session and rolling back
+
+Every command below runs on the host, from the install folder (the one holding `docker-compose.yml`). An update
+changes the images and the repository files; your data (`darkmoon-settings`, `reports`, `sessions`, `workflows`) stays
+in place. `./install.sh` is **not** the way to update: it rebuilds the install from scratch
+([II.6.a](#ii6a-building-the-images)).
+
+### II.12.a Before an update
+
+1. **Finish or close the campaigns still open.** List them:
+
+   ```bash
+   grep -l '"status": "running"' darkmoon-settings/campaigns/*.json
+   ```
+
+   For each one, either let the mission end (the orchestrator finalises the campaign and writes its report), or close
+   it without the model, with the image in service (status `aborted`, report written from the findings already
+   stored; nothing is deleted):
+
+   ```bash
+   docker compose exec -T opencode bash -lc 'cd /opt/darkmoon/mcp/server && . .venv/bin/activate && python -c "import sys; from api.live_push import abort_campaign; print(abort_campaign(sys.argv[1], executive_summary=\"Closed before the update\"))" "$1"' bash <campaign_id>
+   ```
+
+   `<campaign_id>` is the file name listed above without `.json`. Run the `grep` again: it must list nothing.
+   Why: after the update, a campaign opened by the previous version is continued only when OpenCode's session store
+   proves which session opened it (see [II.12.c](#ii12c-resuming-a-session--s)). Otherwise the resumed session opens a
+   new campaign and the old one stays `running`, with all its data.
+
+2. **Record the images in service and keep a copy of them.** `docker compose up -d` pulls `latest` again, and no
+   registry tag is guaranteed to exist for a given commit of this repository: the reference of the image you run
+   today is its digest, read on your own host.
+
+   ```bash
+   for c in opencode darkmoon; do
+     id=$(docker inspect --format '{{.Image}}' "$c")
+     echo "$c $id $(docker image inspect --format '{{join .RepoDigests " "}}' "$id")"
+     docker tag "$id" "darkmoon-rollback/$c:before-update"
+   done | tee "images-before-update-$(date +%Y%m%d-%H%M%S).txt"
+   git rev-parse HEAD
+   ```
+
+   Each line gives the container, the image id and its registry reference `ascit/<image>@sha256:<digest>` (empty for
+   an image built locally, for example with `docker-compose-dev.yml`). The `darkmoon-rollback/...:before-update`
+   tags keep both images on the host after the update; remove them with `docker rmi` once you no longer need a
+   rollback.
+
+3. **Back up the data**, with the stack stopped (`./workflows` and `darkmoon-settings/.locks` belong to root, hence
+   `sudo`):
+
+   ```bash
+   docker compose stop
+   sudo tar -czf "darkmoon-backup-$(date +%Y%m%d-%H%M%S).tgz" darkmoon-settings reports sessions workflows .opencode.env docker-compose.yml
+   ```
+
+### II.12.b Updating
+
+```bash
+git pull
+docker compose up -d
+docker logs opencode 2>&1 | grep -E 'FATAL|WARNING|NOTICE'
+```
+
+`docker compose up -d` pulls the new images (`pull_policy: always`) and recreates the containers on the same folders.
+At the first start of a new version, the start log reports what it did with your files:
+
+- `./workflows`: shipped workflows missing from the folder are added (`Workflow added from image: ...`); an engine
+  file (`list_workflows.py`, `base.py`, `__init__.py`) that differs from the image is replaced, the previous copy being
+  kept as `<name>.bak-<date>` (`NOTICE: workflow engine file ...`); your own workflows are never touched.
+- `darkmoon-settings/agents`: see *Upgrading an install from before the overlay* in
+  [V.6.b](#v6b-after-build-your-agents-in-darkmoon-settingsagents-overlay).
+- a `darkmoon-settings/opencode.jsonc` of yours is still applied; the start log says it overrides `opencode.json`.
+
+### II.12.c Resuming a session (`-s`)
+
+When you leave the TUI, OpenCode prints `Continue  opencode -s <session_id>`: that command runs inside the
+container. From the host, use the launcher with the same id:
+
+```bash
+./darkmoon.sh -s <session_id>                      # reopen the session in the TUI
+./darkmoon.sh "continue the assessment" -s <session_id>   # one-shot: the message comes FIRST
+docker compose exec opencode opencode session list -n 20  # recent sessions: id, title, last update
+```
+
+`--log <session_id>` is a different id: the short MCP session id the agent gives for the live console, not the
+`ses_...` id that `-s` takes.
+
+Which session belongs to a campaign:
+
+- a campaign opened by this version records it: `grep '"root_session_id"' darkmoon-settings/campaigns/<campaign_id>.json`;
+- a campaign opened by an earlier version does not (its `session_id` field is not an OpenCode session id). Find the
+  session whose tools returned or named the campaign id in OpenCode's store:
+
+  ```bash
+  docker compose exec -T opencode opencode db "WITH RECURSIVE hit(id) AS (SELECT DISTINCT session_id FROM part WHERE data LIKE '%<campaign_id>%'), up(id, parent_id) AS (SELECT s.id, s.parent_id FROM session s JOIN hit ON s.id = hit.id UNION SELECT s.id, s.parent_id FROM session s JOIN up ON s.id = up.parent_id) SELECT id, title, datetime(time_updated / 1000, 'unixepoch') AS updated FROM session WHERE id IN (SELECT id FROM up) AND parent_id IS NULL"
+  ```
+
+  One line: that is the session to resume. Several lines: the earlier version gave the same campaign id to several sessions
+  (several missions the same day without a container restart); no session can continue it, close it as in
+  [II.12.a](#ii12a-before-an-update).
+
+What a resumed session does: it continues its own campaign while that campaign is open; a finished campaign
+(`completed`, `aborted`, `stopped`) is never reopened, the resumed session opens a new campaign for the rest. After an
+update, a campaign opened by the previous version is continued only when the store proves it belongs to the resumed
+session (a campaign initialisation of that session returned exactly its id, and no other session names it); otherwise
+a new campaign is opened and the old one stays `running`.
+
+### II.12.d Rolling back to the previous images
+
+1. Under the version you leave, finish or close the open campaigns ([II.12.a](#ii12a-before-an-update), step 1): a
+   campaign opened or continued by this version is bound to its run; the previous version does not continue it (it
+   stays readable, with the status it had).
+2. Stop the stack and put `./workflows` back as the previous image expects it (this version added four typed
+   workflows and may have replaced the engine; `sudo` because the folder belongs to root):
+
+   ```bash
+   docker compose down
+   sudo cp -a workflows "workflows.pre-rollback-$(date +%Y%m%d-%H%M%S)"
+   cd workflows
+   sudo mkdir -p .pre-rollback
+   for f in ado_audit.py ot_assess.py ot_assess_scope.py ot_probe.py; do [ -e "$f" ] && sudo mv "$f" .pre-rollback/; done
+   ls list_workflows.py.bak-*      # the OLDEST copy is the engine of the version you go back to
+   sudo mv list_workflows.py .pre-rollback/ && sudo cp -a list_workflows.py.bak-<oldest date> list_workflows.py
+   sudo rm -rf __pycache__
+   cd ..
+   ```
+
+   Without any `list_workflows.py.bak-*`, take the engine from the previous image instead:
+   `docker run --rm --entrypoint cat <previous image> /opt/darkmoon/default-workflows/list_workflows.py | sudo tee workflows/list_workflows.py >/dev/null`.
+   One of the four files that you modified, or a file of yours with the same name, stays in `workflows/.pre-rollback/`
+   and in the copy: put it back by hand. Never empty `./workflows` (your workflows are in it).
+3. Pin the previous images in `docker-compose.yml`, with the references recorded before the update:
+
+   ```yaml
+     darkmoon:
+       image: ascit/darkmoon@sha256:<digest recorded for darkmoon>   # or darkmoon-rollback/darkmoon:before-update
+       pull_policy: missing
+     opencode:
+       image: ascit/opencode-darkmoon@sha256:<digest recorded for opencode>   # or darkmoon-rollback/opencode:before-update
+       pull_policy: missing
+   ```
+
+   `pull_policy: missing` uses the copy kept on the host and pulls the digest only if it is absent; with
+   `pull_policy: always`, a `darkmoon-rollback/...` tag cannot be pulled and the start fails.
+4. Start and check:
+
+   ```bash
+   docker compose up -d
+   docker inspect --format '{{.Config.Image}} {{.Image}}' opencode darkmoon
+   ```
+
+   The image ids must be those recorded before the update. The launcher of the newer version works with the previous
+   image; nothing else to change. Data, reports and agents are read as they are.
+
+After the rollback, resuming (`-s`) the session of a campaign finished under the newer version opens a new campaign.
+
+To update again later, restore the file first (`git checkout -- docker-compose.yml`), then follow
+[II.12.a](#ii12a-before-an-update) and [II.12.b](#ii12b-updating).
+
+[Back to Summary](#summary)
+
 # III. Uses
 
 ## III.1. Prompt Examples
@@ -2170,9 +2396,11 @@ You are an autonomous AI cybersecurity agent.
 
 The front matter holds opencode's own agent keys only (`name`, `description`, `mode`, …): opencode sends any other key to the model as a call option, and strict OpenAI-compatible endpoints (Azure AI Foundry) reject the request (`Unrecognized request argument supplied`). `name` is the agent id, and `description` says which technology plane the agent covers: opencode's task tool lists every installed sub-agent as `<name>: <description>`, and the orchestrator picks and dispatches its specialists from that list (`task` with `subagent_type` = the name). The sub-agent runs its own file as its instructions; no agent file is read or copied by the orchestrator, and there is no registry to maintain. `conf/apply-settings.sh` declares each shipped agent in the `"agent"` map of `opencode.json` (`model` and `mode`: `primary` for `pentest`, `subagent` for the others). An agent you add in `darkmoon-settings/agents/` needs only its file, with `mode: subagent` in its front matter. `tools/agent-build/validate.py` and `mcp/tests/test_agent_native_keys.py` enforce it.
 
+*Native opencode tools (updated 2026-12-03).* The model never gets a shell in the opencode container: every command goes through the MCP `execute_command` (allow-list, execution guard, privacy gateway, run in the toolbox). The generated `opencode.json` denies opencode's own `bash`, `edit`/`write`, `glob`, `grep`, `list`, `webfetch`, `websearch`, `codesearch`, `skill` and `question` to every agent, the orchestrator included, and limits `read` to opencode's truncated tool outputs (same permission block as Pro). Agents keep the Darkmoon MCP tools, `task` (dispatch) and `todowrite`. The report needs no native tool: the server writes it to `./reports` at finalize. An agent file must not re-enable a native tool (`tools:` / `permission:` in its front matter); gate: `tools/agent-build/validate.py --opencode-permissions`.
+
 **Custom agents (overlay).** The shipped agents always come from the image, so an update always brings their new version. `darkmoon-settings/agents/` holds **only your own agents**: put a new `<name>.md` there to add an agent, or a file named like a shipped one (`aws.md`, `pentest.md`…) to replace it with your version. The shipped versions are readable in the container (`docker compose exec opencode ls /opt/darkmoon/default-agents/`), so you can start from a copy: `docker compose exec opencode cat /opt/darkmoon/default-agents/aws.md > darkmoon-settings/agents/aws.md`. At each start the stack composes the image's agents and yours into `/root/.opencode/agents` (rebuilt every time, never persisted); the start log (`docker logs opencode`) lists the agents you replace or add. After adding, changing or deleting a file, restart (`docker compose restart opencode`): until then a changed agent keeps its previous version (a new file is listed at once). To go back to a shipped agent, delete your file and restart.
 
-*Upgrading an install from before the overlay:* `darkmoon-settings/agents/` used to receive a copy of every shipped agent. At the first start with the new `docker-compose.yml`, the whole folder is backed up to `darkmoon-settings/agents-backup-<date>/`, then every file byte-identical to a version Darkmoon shipped (`conf/agents-shipped.sha256`) is removed from it, since it was never customised. Files you modified stay as your customisations and are listed once in the start log. A customised `pentest.md` from before the native agent dispatch (it reads `prompt_file` entries from `opencode.json`) keeps working in a compatibility mode until you merge it, except on strict endpoints (Azure AI Foundry), which reject that mode's `prompt_file` key. With the old `docker-compose.yml`, which mounted `darkmoon-settings/agents` on `/root/.opencode/agents`, nothing changes and a warning asks you to update it: `git pull`, then `docker compose up -d`. `./install.sh` is not the way to do this: it rebuilds the install from scratch. Since PR #80 it first lists your custom agents, asks `Continue? [y/N]` and moves `darkmoon-settings` to `darkmoon-settings.backup-<date>` rather than deleting it (see [Re-running install.sh](#re-running-installsh-on-an-existing-install)), but you then have to copy your agents back yourself.
+*Upgrading an install from before the overlay:* `darkmoon-settings/agents/` used to receive a copy of every shipped agent. At the first start with the new `docker-compose.yml`, the whole folder is backed up to `darkmoon-settings/agents-backup-<date>/`, then every file byte-identical to a version Darkmoon shipped (`conf/agents-shipped.sha256`) is removed from it, since it was never customised. Files you modified stay as your customisations and are listed once in the start log. A `pentest.md` from before the native agent dispatch (it reads `prompt_file` entries from `opencode.json`, then each agent file), customised or still in place under an old `docker-compose.yml`, is kept but no longer works since the native file read was closed (2026-12-03, *Native opencode tools* above): the start log says so, and [V.6.b](#v6b-after-build-your-agents-in-darkmoon-settingsagents-overlay) gives the migration. With the old `docker-compose.yml`, which mounted `darkmoon-settings/agents` on `/root/.opencode/agents`, nothing changes and a warning asks you to update it: `git pull`, then `docker compose up -d`. `./install.sh` is not the way to do this: it rebuilds the install from scratch. Since PR #80 it first lists your custom agents, asks `Continue? [y/N]` and moves `darkmoon-settings` to `darkmoon-settings.backup-<date>` rather than deleting it (see [Re-running install.sh](#re-running-installsh-on-an-existing-install)), but you then have to copy your agents back yourself.
 
 *Updated 2026-11-22: native dispatch is shipped (PR #79, merge `e84c771`).* Before this release the orchestrator looked its specialists up in an agent registry and read their files, and the agent blocks carried Darkmoon keys (`id`, `mcp`, `secondary`, `prompt_file`) that strict endpoints rejected. Compared on the same lab target and model before the merge, the previous build dispatched no specialist and the new one two to three per run.
 
@@ -2341,11 +2569,30 @@ Advantages:
 
 If the list of shipped versions cannot be read, nothing is removed and the log says so.
 
-**Customised `pentest.md` from before native dispatch.** It is kept and keeps working: `apply-settings.sh` restores
-the former `prompt_file` lookup in `opencode.json` for it (compatibility mode), and the start log says that the agent
-registry is gone and that specialists now come from the `task` tool's list. Strict endpoints (Azure AI Foundry)
-reject that `prompt_file` key, as they did before the update: merge your changes into the shipped `pentest.md` to
-leave compatibility mode.
+**Customised `pentest.md` from before native dispatch: no longer works (since 2026-12-03).** Such an orchestrator
+(customised, or the old shipped one still in place under an old `docker-compose.yml`) lists its specialists from the
+`prompt_file` entries of `opencode.json`, reads each agent file with opencode's native `read` and pastes it into the
+`task` prompt. `read` is now limited to opencode's truncated tool outputs for every agent (*Native opencode tools*, in
+V.3.a): `opencode.json`, which holds the key of a local provider, and the agent files are refused, so this dispatch
+cannot run (the old prompt then stops each plane with `AGENT FILE UNREADABLE` or dispatches by name, depending on the
+model). Darkmoon keeps your file unchanged and still writes the `prompt_file` entries, which nothing reads any more
+(strict endpoints such as Azure AI Foundry reject them, as before); the start log says `WARNING: the pentest.md in use
+predates the native agent dispatch ... this compatibility mode no longer works`. The read is not reopened for this
+orchestrator: that would hand the model the provider key and every agent file. Migrate it, before or after the update
+(Darkmoon never modifies or deletes your file):
+
+1. keep a copy outside the agents folder (a `.md` file left in `darkmoon-settings/agents/` is loaded as an agent):
+   `cp darkmoon-settings/agents/pentest.md pentest.md.pre-dispatch`;
+2. start from the shipped orchestrator:
+   `docker compose exec -T opencode cat /opt/darkmoon/default-agents/pentest.md > darkmoon-settings/agents/pentest.md`;
+3. re-apply your own rules to it, without the registry steps: no `prompt_file`, no reading or pasting of agent files;
+   specialists come from the `task` tool's list (`task` with `subagent_type` = the agent name, plus the assignment);
+4. `docker compose restart opencode`, then `docker logs opencode`: the WARNING is gone and `pentest.md` is listed
+   among your customised agents.
+
+To use the shipped orchestrator as is, move your file out of `darkmoon-settings/agents/` and restart. With an old
+`docker-compose.yml`, update it first (`git pull`, then `docker compose up -d`): the unmodified old agents, the old
+shipped `pentest.md` included, leave the folder after a backup (see above).
 
 **Old `docker-compose.yml`** (still mounting `darkmoon-settings/agents` on `/root/.opencode/agents`): the folder is
 left exactly as it is, and a WARNING in the start log says that the shipped agents in it are not updated by the image.

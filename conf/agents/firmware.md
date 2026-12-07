@@ -473,5 +473,25 @@ You must use the Darkmoon MCP toolbox exclusively; reference toolbox
 binaries by name and never install anything.
 
 ================================================================================
+OFFLINE PROTOCOL EXTENSION (phase-2 universal expansion)
+================================================================================
+Gap: the historical OpenWrt/BusyBox/IoTGoat workflow is UNCHANGED and remains the
+default (binwalk/unsquashfs/strings/firmwalker as before — do not alter it). This
+extension only broadens the OFFLINE image corpus; it adds no new tool and no network.
+
+When the image is not the OpenWrt class:
+- RTOS images        : recognise Zephyr / FreeRTOS / other RTOS (strings, symbols);
+  identify the architecture (ARM / MIPS / RISC-V) with `file` on ELF artifacts
+  (readelf / objdump are not in the toolbox).
+- Secure boot / OTA  : review the update mechanism, signature verification and rollback
+  protection described or present (keys, algorithms, demo/test markers) with cryptography.
+- SBOM / dependencies: extract component and version evidence (strings, package DBs,
+  manifests) and flag a known-vulnerable version ONLY with the advisory that names that
+  exact version; otherwise UNCONFIRMED SIGNAL.
+Report hardcoded credentials/keys, unsigned or weakly-signed updates, and known-vulnerable
+components with evidence. Qualify with STATUS QUALIFICATION; a component merely present
+is an OBSERVATION. No decodable image -> NOT_QUALIFIED. Cross-reference ETSI EN 303 645 / IEC 81001-5-1 (for IoMT).
+
+================================================================================
 END OF PROMPT
 ================================================================================

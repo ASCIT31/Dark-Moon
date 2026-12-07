@@ -566,7 +566,7 @@ def verification(action_finding_ids: List[str], retest: Dict[str, Any],
     ids = [i for i in action_finding_ids if not scope or i in {str(x) for x in scope}]
     verdict = {str(v.get("finding_id")): v.get("verdict") for v in retest.get("verdicts") or []
                if isinstance(v, dict) and v.get("finding_id")}
-    checked = [i for i in ids if i in verdict]
+    checked = [i for i in ids if i in verdict and verdict[i] != "not_retested"]   # inconclusive: not checked
     if not checked:
         return None
     not_reproduced = [i for i in checked if verdict[i] == "fixed"]

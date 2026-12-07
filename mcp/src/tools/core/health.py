@@ -50,6 +50,14 @@ class HealthChecker:
                 tools.append(t)
         return tools
 
+    @staticmethod
+    def _allowed_tools():
+        try:
+            from src.tools.core.allowlist import EXECUTOR_ALLOWED_TOOLS
+            return set(EXECUTOR_ALLOWED_TOOLS)
+        except Exception:  # noqa: BLE001 — no allow-list, no version probe
+            return set()
+
     def check(self) -> HealthStatus:
         """
         Perform comprehensive health check.
@@ -113,13 +121,18 @@ class HealthChecker:
         Returns:
             Dictionary with tool status and version info
         """
+        from src.docker_client import is_tool_name
+        if not is_tool_name(tool_name):
+            return {"tool_name": str(tool_name)[:64], "available": False, "version": None,
+                    "error": "invalid tool name (letters, digits and « _ . + - » only)"}
         available = self.docker_client.check_tool_available(tool_name)
 
         version_info = None
-        if available:
-            # Try to get version
-            version_cmd = f"{tool_name} --version 2>&1 || {tool_name} -version 2>&1 || {tool_name} version 2>&1"
-            result = self.docker_client.execute_command(version_cmd, timeout=10)
+        # The version probe RUNS the binary: only for the allow-listed toolbox tools, the name passed as « $1 ».
+        if available and tool_name in self._allowed_tools():
+            result = self.docker_client.execute_command(
+                ["bash", "-c", '"$1" --version 2>&1 || "$1" -version 2>&1 || "$1" version 2>&1', "check_tool", tool_name],
+                timeout=10)
             if result.success:
                 version_info = result.stdout.strip().split("\n")[0]
 

@@ -7,9 +7,6 @@ label or id names a database, a secret store, a backup...). Pure, no I/O.
 import re
 from typing import Any, Dict
 
-ZONES_VERSION = "darkmoon-zones/v1"
-ZONES = ("internet", "edge", "app", "data", "tooling")
-ZONE_LABELS = {"internet": "Internet", "edge": "Edge", "app": "Application", "data": "Data", "tooling": "Tooling"}
 
 _BY_TYPE = {
     "target": "internet", "host": "internet", "ip": "internet", "cloud": "internet", "os": "internet", "domain": "internet",

@@ -121,6 +121,17 @@ Then run your first assessment and watch it live (`--log` streams the session's 
 
 **Prerequisites:** Docker & Docker Compose, and an LLM API key (or a local model). GPU setup, environment variables and the full flags reference live in the [Full Documentation](docs/full.md).
 
+### Updating, resuming a session, rolling back
+
+```bash
+./darkmoon.sh -s <session_id>                 # resume a session (the id OpenCode prints as "Continue opencode -s ...")
+git pull && docker compose up -d              # update (not ./install.sh, which rebuilds from scratch)
+```
+
+Before an update, finish or close the campaigns still open and record the digest of the images in service: a rollback
+pins those digests in `docker-compose.yml`. Step-by-step commands, including how to find the session of a campaign and
+how to put `./workflows` back for the previous image: [Updating, resuming a session and rolling back](docs/full.md#ii12-updating-resuming-a-session-and-rolling-back).
+
 ---
 
 ## Feature grid
@@ -461,6 +472,7 @@ DarkMoon's [Full Documentation](docs/full.md) covers everything you need to oper
 | **GPU & Driver Setup** | NVIDIA troubleshooting for Docker, WSL, and native Linux | [GPU Guide](docs/full.md#ii2--darkmoon--gpu-troubleshooting-guide-official) |
 | **Environment Variables** | LLM provider configuration, API keys, model selection | [Environment Config](docs/full.md#ii3-configuration-of-environment-variables) |
 | **Startup & Build** | install.sh behavior, docker compose build, stack management | [Build & Launch](docs/full.md#ii6-build-and-launch-darkmoon) |
+| **Update & Rollback** | Open campaigns before an update, resuming a session (`-s`), pinning the previous images | [Update & Rollback](docs/full.md#ii12-updating-resuming-a-session-and-rolling-back) |
 | **Scope & Flags** | TARGET syntax, bug bounty mode, FOCUS/EXCLUDE, credentials | [Scope Definition](docs/full.md#ii7c-launch-darkmoon-with-tui-console) |
 | **Assessment Workflow** | Step-by-step: discovery, fingerprinting, agents, reporting | [Assessment Engine](docs/full.md#ii7d-how-to-use-the-darkmoon-assessment-engine) |
 | **Real-Time Session Logs** | Monitor commands executed by the MCP server live | [Session Logs](docs/full.md#ii7e-step-1--start-an-assessment) |

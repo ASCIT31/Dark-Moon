@@ -1,0 +1,4 @@
+{"count": 3, "value": [
+ {"id": "e1", "name": "prod-azure", "type": "azurerm", "isShared": false, "authorization": {"scheme": "WorkloadIdentityFederation", "parameters": {"workloadIdentityFederationSubject": "sc://example-org/alpha/prod-azure"}}},
+ {"id": "e2", "name": "wif-azure", "type": "azurerm", "isShared": false, "authorization": {"scheme": "WorkloadIdentityFederation", "parameters": {"workloadIdentityFederationSubject": "sc://example-org/alpha/wif-azure"}}},
+ {"id": "e3", "name": "registry", "type": "dockerregistry", "isShared": false, "authorization": {"scheme": "ManagedServiceIdentity", "parameters": {}}}]}

@@ -104,6 +104,12 @@ _RULES = [
     ),
 ]
 
+# EV / OT cyber-physical write surface: defence-in-depth rules on the command text (not a security boundary), kept in
+# their own module and evaluated after the rules above. See execution_guard_otev.
+from src.execution_guard_otev import RULES as _OTEV_RULES  # noqa: E402
+
+_RULES.extend(_OTEV_RULES)
+
 # Time budget for an offline cracking run. hashcat honours it natively via
 # --runtime, so a heavy job returns what it found instead of running for hours.
 CRACK_BUDGET_SECONDS = 300

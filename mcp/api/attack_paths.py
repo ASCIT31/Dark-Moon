@@ -577,6 +577,18 @@ NECESSITY_LABELS = {"demonstrated": "Necessity demonstrated (refused without it,
                     "intrinsic": "Intrinsic reach", "not_assessed": "Necessity not assessed (evidence rule)"}
 
 
+def _link_proof(l: Dict[str, Any]) -> str:
+    from api.proof_class import link_class
+    return link_class(l.get("level", "observed"), ((l.get("verification") or {}).get("evidence_refs") or {}).get("executions"))
+
+
+def path_proof_class(r: Dict[str, Any]) -> str:
+    """F6: the proof class of a path = its weakest link (api/proof_class.path_class)."""
+    from api.proof_class import path_class
+    classes = [(st.get("impact") or {}).get("proof_class") for st in r.get("steps") or [] if isinstance(st, dict)]
+    return path_class([c for c in classes if c], r.get("provenance"), bool(r.get("hypothesis")))
+
+
 def _observed_links_doc(a: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Additive (schema 1.4): every observed link with its two columns. Ids and enums only; the proof is redacted."""
     out = []
@@ -596,6 +608,7 @@ def _observed_links_doc(a: Dict[str, Any]) -> List[Dict[str, Any]]:
             "necessity_note": _red(l.get("necessity_note") or "", 300) or None,
             "ranked": bool(l.get("ranked", True)), "auxiliary": bool(l.get("auxiliary")),
             "level": l.get("level", "observed"),
+            "proof_class": _link_proof(l),   # F6 (api/proof_class.py): hypothetical / observed_in_evidence / demonstrated
             **({"flags": list(l.get("flags") or []), "warnings": list(l.get("warnings") or []),
                 "verification": l.get("verification"), "attack_context": l.get("attack_context")} if l.get("kind") == "D" else {}),
             **({"provenance": l["provenance"], "inference_note": l.get("inference_note")} if l.get("provenance") else {}),
@@ -748,6 +761,7 @@ def _path_summary(r: Dict[str, Any], a: Dict[str, Any], include_steps: bool) -> 
         "hypothesis": r["hypothesis"], "steps_count": len(r["steps"]), "finding_ids": r["finding_ids"],
         "breaks_if_fixed": _hitting_sets(r["steps"]), "status": r["status"],
         "node_ids": _node_seq(r),
+        "proof_class": path_proof_class(r),
     }
     if r.get("level"):  # additive: weakest step of a path built from links (observed / declared by the agent)
         from api.declared_links import LEVEL_LABELS

@@ -10,6 +10,10 @@ EXECUTOR_ALLOWED_TOOLS = {
             # again here, together with its apt package and its uses in
             # firmware.md, which now scans with naabu in bounded slices.
             "naabu",
+            # EV charging specialists (WebSocket / OCPP, TLS posture, ESP32 firmware images)
+            "websocat",
+            "testssl.sh",
+            "esptool.py",
             # Web tools
             "httpx",
             "nuclei",

@@ -229,20 +229,79 @@ else
   MCP_DARKMOON="\"darkmoon\": { \"type\": \"remote\", \"url\": \"${_DM_MCP_URL}\", \"enabled\": true }"
 fi
 
+# Native opencode tools (port of Pro RT-14, lot X5: the model never gets a shell in the opencode container). Every
+# command goes through the MCP execute_command (allow-list, execution_guard, privacy gateway, run in the toolbox).
+# The former allow-all policy served every agent, orchestrator included, opencode's built-in bash/write/webfetch...,
+# which run HERE, in the opencode container (python3, the MCP server files, the docker CLI and socket, the rehydrated
+# reports): outside the allow-list, the guard, the privacy gateway and the ledger. The Community qualification campaign C3 shows 8 native
+# bash calls by pentest (findings store and the report read back) and 1 native write by headless-browser (a script
+# written to the wrong container). "deny" on a whole tool removes it from the tool list the model receives (opencode
+# Permission.disabled). Kept, exactly as Pro: the MCP tools (darkmoon_*), task (native dispatch), todowrite/todoread
+# (session state, no I/O) and read, limited to opencode's own truncated tool outputs. "edit" also covers write,
+# apply_patch and multiedit. Default « deny »: a native tool added to the fork later stays off until it is allowed here
+# on purpose. « * » also covers opencode's own checks: external_directory (every read outside the cwd) and doom_loop
+# (3 identical calls in a row), so both are restated. read rules: opencode checks the path RELATIVE to the project
+# worktree (« / » when the cwd is not a git repo), so both forms are allowed; « .. » stays denied. The report needs no
+# native tool: the server writes it to /root/.local/share/opencode/reports (./reports on the host) at finalize.
+# Enforced by tools/agent-build/validate.py --opencode-permissions (mcp/tests/test_opencode_native_tools.py).
+# Per-agent permissions — the 13 specialists have the permissions of the historical fleet (reference: firmware, which
+# has no block and inherits the global rules above: every darkmoon_* tool — execute_command, run_workflow, check_tool,
+# list_allowed_tools, dashboard_* … — task, todo, read of tool outputs; no native tool). Audit F1 (03/12/2026): the
+# device's ordinary IT surfaces (web UI, SSH / Telnet banner, SNMP read, TLS, REST, HTTP update) are tested like
+# firmware does, through execute_command (privacy gateway, execution_guard). OT process ports (502, 102, 44818/2222,
+# 20000, 2404, 47808, 3671, 4840, 34962-4, 13400, 29536, 30490, 15118, 7400-7401, 1911/4911) are refused BY CODE for
+# every agent in execute_command and run_workflow (execution_guard_otport).
+# task: an agent may start a sub-agent, which runs with THAT sub-agent's permissions (opencode
+# agent/subagent-permissions.ts), never more than the historical fleet already has. Enforced by
+# tools/agent-build/validate.py --opencode-permissions (parity with firmware, closed list of typed additions).
+# default_agent (D-PROD-2): OpenCode's native key (agent/agent.ts defaultInfo + list(), v1.19.6) makes the Darkmoon
+# orchestrator the agent of `opencode run` without --agent, of the TUI at start and of a resumed run, instead of
+# opencode's generic « build ». Written here (lowest priority), not in the managed /etc/opencode config: an explicit
+# --agent, the TUI agent switch and a user "default_agent" in opencode.jsonc (merged after this file) still win.
 cat > "$OPENCODE_CONFIG_FILE" <<EOF
 {
   "\$schema": "https://opencode.ai/config.json"${PROVIDER_BLOCK},
 
   "model": "$FINAL_MODEL",
   "small_model": "$FINAL_MODEL",
+  "default_agent": "pentest",
 
   "mcp": {
     ${MCP_DARKMOON}
   },
 
-  "plugin": ["file:///opt/darkmoon/plugins/darkmoon-privacy.ts", "file:///opt/darkmoon/plugins/darkmoon-growth-cta.ts"],
+  "plugin": ["file:///opt/darkmoon/plugins/darkmoon-privacy.ts", "file:///opt/darkmoon/plugins/darkmoon-growth-cta.ts", "file:///opt/darkmoon/plugins/darkmoon-run-context.ts"],
 
-  "permission": { "*": "allow" },
+  "permission": {
+    "*": "deny",
+    "external_directory": {
+      "*": "deny",
+      "/root/.local/share/opencode/tool-output/*": "allow"
+    },
+    "doom_loop": "allow",
+    "darkmoon_*": "allow",
+    "task": "allow",
+    "todowrite": "allow",
+    "todoread": "allow",
+    "invalid": "allow",
+    "bash": "deny",
+    "edit": "deny",
+    "glob": "deny",
+    "grep": "deny",
+    "list": "deny",
+    "lsp": "deny",
+    "webfetch": "deny",
+    "websearch": "deny",
+    "codesearch": "deny",
+    "skill": "deny",
+    "question": "deny",
+    "read": {
+      "*": "deny",
+      "/root/.local/share/opencode/tool-output/*": "allow",
+      "root/.local/share/opencode/tool-output/*": "allow",
+      "*..*": "deny"
+    }
+  },
 
   "agent": {
     "pentest": {
@@ -490,6 +549,8 @@ cat > "$OPENCODE_CONFIG_FILE" <<EOF
 EOF
 
 echo "✅ OpenCode config written to $OPENCODE_CONFIG_FILE"
+log "NOTICE: native OpenCode tools (bash, edit/write, webfetch, glob/grep...) are disabled for every agent; commands go through darkmoon_* MCP tools. A custom agent needing them must declare 'permission: { bash: allow }' in its frontmatter (root shell in the opencode container, outside the guards)."
+[ -f "$OPENCODE_CONFIG_DIR/opencode.jsonc" ] && log "WARNING: $OPENCODE_CONFIG_DIR/opencode.jsonc is loaded after opencode.json and overrides it (it can re-open the native shell for every agent). Remove it unless this is intended."
 
 # Compatibility with a customised orchestrator from before the native dispatch. The orchestrator now takes its
 # sub-agents from the task tool's own list (opencode lists every "subagent" with its description) and never reads agent
@@ -521,7 +582,7 @@ with open(cfg_path, "w") as fh:
     json.dump(cfg, fh, indent=2)
     fh.write("\n")
 COMPATEOF
-  log "WARNING: the pentest.md in use predates the native agent dispatch (customised in darkmoon-settings/agents, or an old docker-compose.yml): compatibility mode, \"prompt_file\" kept in opencode.json. Merge the shipped /opt/darkmoon/default-agents/pentest.md into yours (sub-agents now come from the task tool's own list, no agent file is read); strict endpoints (Azure AI Foundry) reject the key until then"
+  log "WARNING: the pentest.md in use predates the native agent dispatch (customised in darkmoon-settings/agents, or an old docker-compose.yml): \"prompt_file\" kept in opencode.json, but the native file read is closed for every agent: this compatibility mode no longer works. Merge the shipped /opt/darkmoon/default-agents/pentest.md into yours (sub-agents now come from the task tool's own list, no agent file is read); strict endpoints (Azure AI Foundry) reject the key until then"
 fi
 
 # TUI config (opencode >= 1.19): the Darkmoon Terminal Explorer, a read-only TUI plugin that browses the local

@@ -31,7 +31,7 @@ Le MCP sert à :
 - exposer des **fonctions contrôlées** à l’IA,
 - exécuter des commandes dans la toolbox Docker,
 - fournir des **workflows métiers** prêts à l’emploi,
-- empêcher toute action non autorisée.
+- appliquer des **contrôles applicatifs** sur les actions (whitelist, gardes, timeouts) — pas une isolation réseau garantie (voir §4.2).
 
 ---
 
@@ -46,6 +46,18 @@ Emplacement :
 mcp/src/server.py
 
 ```
+
+**Disponibilité avant campagne.** Le conteneur démarre le MCP persistant (HTTP,
+`127.0.0.1:8181/mcp`). À chaque lancement de campagne, `darkmoon.sh` (TUI, run
+one-shot, reprise de session) vérifie qu'il répond vraiment : `initialize`
+JSON-RPC valide, puis `tools/list` contenant `execute_command` et
+`dashboard_init_campaign` (sonde `mcp/src/mcp_readiness.py`, session fermée après
+usage). Un port qui écoute ou un socket privacy présent ne suffit pas. Si le MCP
+n'est pas prêt, `darkmoon.sh` refuse la campagne **avant tout appel au modèle**
+(code 3, message explicite) ; le conteneur n'est ni arrêté ni redémarré.
+`DARKMOON_MCP_READY_TIMEOUT` règle l'échéance dure en secondes (défaut 30, bornée
+à 1–300 ; un MCP prêt répond en moins d'une seconde). Avec
+`DARKMOON_MCP_TRANSPORT=stdio` la vérification est sans objet.
 
 Il expose :
 - des outils simples,
@@ -91,6 +103,20 @@ Caractéristiques :
 - protection contre commandes dangereuses,
 - timeouts contrôlés.
 
+Pas de contrôle de destination : comme dans les versions précédentes,
+`execute_command` ne compare pas les hôtes visés par une commande au périmètre
+de la campagne. `TARGET`, `TARGETS=` et `OUT=` sont des consignes suivies par
+les agents, pas une isolation. Par défaut, comme en production, la toolbox a
+l'accès réseau complet de l'hôte (`network_mode: host`, `NET_RAW`/`NET_ADMIN`,
+socket Docker monté) et Darkmoon ne limite pas les destinations. Un opérateur
+qui exige une isolation effective doit l'assurer lui-même (hôte ou VM dédiée,
+réseau isolé) ; une VM dédiée ne limite pas à elle seule les destinations : la
+restriction doit être effective hors de l'environnement contrôlé par Darkmoon
+(pare-feu ou réseau en amont) ; le socket Docker monté et `NET_ADMIN` contournent une isolation
+réalisée dans Docker, et les modifications de `docker-compose.yml` sont écrasées
+par une réinstallation. Les refus industriels
+(ports de procédés OT/EV de `execution_guard`) restent appliqués.
+
 ---
 
 ### 4.3 Workflows dynamiques
@@ -134,7 +160,7 @@ Le MCP utilise :
 👉 Le MCP :
 - ne dépend pas du shell utilisateur,
 - ne dépend pas du host,
-- reste isolé.
+- réduit l'exposition, sans garantir l'isolation réseau (la toolbox conserve l'accès réseau de l'hôte, voir §4.2).
 
 ---
 
@@ -213,7 +239,7 @@ Aucune modification côté agent requise.
 ## 9. Pourquoi ce design est robuste
 
 - séparation IA / exécution,
-- auditabilité totale,
+- journalisation étendue (pas une auditabilité absolue),
 - extensibilité contrôlée,
 - réduction massive des risques.
 
@@ -229,4 +255,4 @@ Le MCP est :
 ---
 
 ➡️ Pour comprendre les outils réels :
-voir `docs/toolbox.md`
+voir `docs/toolbox.md`
