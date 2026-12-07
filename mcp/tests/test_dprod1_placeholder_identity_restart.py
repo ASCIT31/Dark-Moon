@@ -51,6 +51,11 @@ def restart(e):
 
 def launch(e, root, text):
     """What darkmoon-privacy.ts does with the operator's launch line of a root session; returns what the model gets."""
+    # The plugin posts to the pre-model socket AFTER the root session exists, so _privacy_plugin_last_seen_ms is >=
+    # the synthetic session's time_created on any runner (same ordering the `gate` fixture of
+    # test_privacy_plugin_effective relies on); without it the init gate flakes when a late session's +_n ms is
+    # still ahead of the real clock on a fast runner.
+    time.sleep(0.02)
     return e.srv._privacy_socket_tokenize(text, None, parent="")
 
 

@@ -9,6 +9,7 @@ identical to production (production refuses none of them; the production rules a
 Deliberately NOT restored from Universal (product decisions, not part of this check): the denial-of-service rule and
 the azure-devops-shell rule — load generators and shell commands toward dev.azure.com keep their production verdict.
 """
+import os
 import time
 
 import pytest
@@ -343,6 +344,13 @@ def _best_of(fn, arg, runs=3):
         best = min(best, time.perf_counter() - t)
     return best
 
+# Perf budgets. DM_PERF_SLACK (CI sets 2 for slower hosted runners; unset locally = 1) tolerates hosted-runner
+# variance while the local gate stays tight. classify() evaluates every rule, so its budget is ~3x a single
+# rule's (measured ~56 ms locally; the point is linear time, not an absolute SLA: the first version took 11 s).
+_SLACK = float(os.environ.get("DM_PERF_SLACK", "1") or 1)
+_RULE_BUDGET = 0.2 * _SLACK
+_CLASSIFY_BUDGET = 0.6 * _SLACK
+
 
 def test_every_ev_ot_rule_is_present():
     assert {label for label, _ in EV_OT_RULES} == EV_OT_LABELS
@@ -352,9 +360,9 @@ def test_every_ev_ot_rule_is_present():
 @pytest.mark.parametrize("name", sorted(ADVERSARIAL))
 def test_rule_is_linear_on_50kb_adversarial_input(label, rx, name):
     elapsed = _best_of(rx.search, ADVERSARIAL[name])
-    assert elapsed < 0.2, (label, name, round(elapsed, 3))
+    assert elapsed < _RULE_BUDGET, (label, name, round(elapsed, 3))
 
 
 @pytest.mark.parametrize("name", sorted(ADVERSARIAL))
 def test_classify_is_fast_on_50kb_adversarial_input(name):
-    assert _best_of(classify, ADVERSARIAL[name]) < 0.2, name
+    assert _best_of(classify, ADVERSARIAL[name]) < _CLASSIFY_BUDGET, name
