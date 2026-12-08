@@ -253,6 +253,35 @@ The screenshots below are the **paid Darkmoon Pro** web dashboard. They are **no
 </tr>
 </table>
 
+### 🛰️ Darkmoon Pro — now covering OT, energy, mobility & embedded
+
+The open-source Community edition gives you the autonomous AI pentester and its privacy-preserving engine. **Darkmoon Pro** adds a set of **13 specialist research agents** that extend the same engine into the hardest, highest-stakes corners of **operational technology and embedded systems** — the places where "just run a scanner" was never an option.
+
+#### Sectors the Pro specialists address
+
+| Domain | Pro specialists | What they reason about |
+|---|---|---|
+| ⚡ **EV charging & e-mobility** | `ev-charging`, `ocpp-csms`, `ocpi-roaming`, `iso15118-pnc`, `evse-device` | OCPP (station⇄CSMS), OCPI roaming, ISO 15118 Plug-and-Charge, the charger as an edge device |
+| 🏭 **Industrial / OT & energy** | `industrial-ics`, `scada-industrial-data` | ICS/OT protocols, SCADA & OPC UA industrial data |
+| 🏢 **Smart buildings** | `building-automation` | BACnet / building-management systems |
+| 🚗 **Automotive embedded** | `embedded-vehicle-systems` | CAN / UDS / DoIP vehicle interfaces |
+| ✈️ **Aerospace** | `aerospace-embedded` | aerospace embedded & ground-segment formats |
+| 📡 **Wireless & IoT** | `wireless-iot` | MQTT / AMQP brokers, BLE, Zigbee |
+| 🤖 **Robotics & autonomous systems** | `robotics-autonomous-systems` | ROS 2 / DDS middleware |
+| ☁️ **Cloud & software supply chain** | `azure-devops` | CI/CD pipelines & supply-chain exposure |
+
+Same engine, same **Privacy Gateway** (your real IPs, hosts and credentials never reach the model), same local-first design — now aimed at the protocol surfaces that run factories, grids, chargers, vehicles and buildings.
+
+#### Honest by design
+
+Darkmoon Pro is built and licensed for **authorised testing** of systems you own or are permitted to assess. Each specialist has been exercised against **laboratory and simulator targets** (e.g. CitrineOS, open-source ICS/IoT stacks); results are **system-reported for human review**, not independently certified. We make **no** claim of universal accuracy, "zero false positives", comprehensive coverage, or guaranteed non-destructive behaviour — and **effective network isolation is a deployment responsibility**. Per-specialist methodology, labs and limitations are published in the **Darkmoon research repositories**.
+
+→ **Read the research:** the [`darkmoon-*-research` repositories](https://github.com/orgs/ASCIT31/repositories?q=research)
+→ **See the sectors:** [dark-moon.org/industries](https://dark-moon.org/industries)
+→ **Request a scoped evaluation:** [dark-moon.org/contact](https://dark-moon.org/contact)
+
+*(The Toolbox image `ascit/darkmoon` is shared with the Community edition; the 13 specialist agents are Pro-only.)*
+
 ### 🔒 Pro: from finding to fix (automated remediation, paid)
 
 > 🔒 **Paid Pro feature.** The open source engine finds and proves vulnerabilities. Automated remediation into pull requests is available only in Darkmoon Pro.
