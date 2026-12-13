@@ -152,7 +152,7 @@ impl TargetScope {
             Host::Domain(domain) => {
                 let host = domain.trim_end_matches('.').to_ascii_lowercase();
                 let allowed = self.domains.iter().any(|rule| {
-                    host == *rule || host.strip_suffix(rule).is_some_and(|prefix| prefix.ends_with('.'))
+                    host == *rule || host.strip_suffix(rule.as_str()).is_some_and(|prefix| prefix.ends_with('.'))
                 });
                 if !allowed {
                     return Err(ScopeError::OutOfScope(host));
@@ -244,6 +244,16 @@ mod tests {
         assert!(scope.check_target("https://192.0.2.42:8443").is_ok());
         assert!(matches!(
             scope.check_target("192.0.3.42"),
+            Err(ScopeError::OutOfScope(_))
+        ));
+    }
+
+    #[test]
+    fn handles_ipv6_literals_with_cidr_scope() {
+        let scope = sample_scope();
+        assert!(scope.check_target("https://[2001:db8:abcd::42]:8443").is_ok());
+        assert!(matches!(
+            scope.check_target("https://[2001:db8:abce::42]"),
             Err(ScopeError::OutOfScope(_))
         ));
     }
