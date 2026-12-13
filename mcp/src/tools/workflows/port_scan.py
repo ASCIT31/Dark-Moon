@@ -55,7 +55,7 @@ class PortScanWorkflow(BaseWorkflow):
             targets = target
             target_str = ",".join(targets[:3]) + ("..." if len(targets) > 3 else "")
 
-        workspace_dir = f"/opt/darkmoon/out/port_scan_{target_str.replace('.', '_')}"
+        workspace_dir = self.workspace_dir("port_scan", targets)
 
         # ========================================
         # Calculate timeout distribution
