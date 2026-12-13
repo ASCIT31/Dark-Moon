@@ -58,7 +58,7 @@ class PortScanWorkflow(BaseWorkflow):
 
         workspace_dir = self.workspace_dir("port_scan", targets)
 
-        if any(any(ch in target for ch in ("\\n", "\\r", "\\0")) for target in targets):
+        if any(any(ch in target for ch in ("\n", "\r", "\0")) for target in targets):
             return {"success": False, "error": "targets must be single-line host/IP values", "complete": False}
 
         # ========================================
@@ -82,9 +82,9 @@ class PortScanWorkflow(BaseWorkflow):
 
         # Pass target data as one shell-quoted printf argument; never interpolate it as shell syntax.
         targets_file = f"{workspace_dir}/targets.txt"
-        target_payload = shlex.quote("\\n".join(targets))
+        target_payload = shlex.quote("\n".join(targets))
         self.docker_client.execute_command(
-            f"printf '%s\\n' {target_payload} > {shlex.quote(targets_file)}",
+            f"printf '%s\n' {target_payload} > {shlex.quote(targets_file)}",
             timeout=setup_timeout
         )
 
