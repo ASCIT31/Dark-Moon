@@ -27,7 +27,7 @@ impl std::fmt::Display for ScopeError {
         match self {
             Self::ScopeNotConfigured => {
                 write!(f, "no target scope is configured; refusing network action")
-            },
+            }
             Self::InvalidTarget(value) => write!(f, "invalid target: {value}"),
             Self::InvalidDomainRule(value) => write!(f, "invalid domain scope rule: {value}"),
             Self::InvalidNetworkRule(value) => write!(f, "invalid CIDR scope rule: {value}"),
