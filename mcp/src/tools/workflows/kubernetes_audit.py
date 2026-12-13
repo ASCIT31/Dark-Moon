@@ -72,7 +72,7 @@ class KubernetesAuditWorkflow(BaseWorkflow):
 
         # Kubeconfig is operator input; quote it as a single shell value.
         if kubeconfig:
-            if any(ch in kubeconfig for ch in ("\\n", "\\r", "\\0")):
+            if any(ch in kubeconfig for ch in ("\n", "\r", "\0")):
                 return {"success": False, "error": "kubeconfig path must be a single-line path", "complete": False}
             env_prefix = f"export KUBECONFIG={shlex.quote(kubeconfig)} && "
         else:
@@ -177,7 +177,11 @@ class KubernetesAuditWorkflow(BaseWorkflow):
         node_ips_output = f"{workspace_dir}/node_ips.txt"
         success, findings, output = self.execute_step(
             step_name="Get node IPs for kubelet testing",
-            command=f"{env_prefix}kubectl get nodes -o jsonpath='{{.items[*].status.addresses[?(@.type==\"InternalIP\")].address}}' > {node_ips_output} && cat {node_ips_output}",
+            command=(
+                f"{env_prefix}kubectl get nodes "
+                f"-o jsonpath='{{.items[*].status.addresses[?(@.type==\"InternalIP\")].address}}' "
+                f"> {shlex.quote(node_ips_output)} && cat {shlex.quote(node_ips_output)}"
+            ),
             timeout=node_fetch_timeout,
             parse_json=False,
         )
