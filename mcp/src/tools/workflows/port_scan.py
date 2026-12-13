@@ -59,7 +59,7 @@ class PortScanWorkflow(BaseWorkflow):
         if not targets or any(
             not isinstance(value, str)
             or not value.strip()
-            or any(ch in value for ch in ("\\n", "\\r", "\\0"))
+            or any(ch in value for ch in ("\n", "\r", "\0"))
             for value in targets
         ):
             return {"success": False, "error": "targets must be non-empty single-line strings", "complete": False}
