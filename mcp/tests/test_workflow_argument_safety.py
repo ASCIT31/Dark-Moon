@@ -64,7 +64,7 @@ def test_vulnerability_scan_quotes_target_file_payload():
     assert result["has_errors"] is False
     assert len(client.commands) == 1
     assert shlex.quote(target) in client.commands[0]
-    assert "PWNED" not in client.commands[0].split("printf", 1)[0]
+    assert f" {shlex.quote(target)} > " in client.commands[0]
 
 
 def test_web_crawler_rejects_multiline_urls_and_invalid_depth():
