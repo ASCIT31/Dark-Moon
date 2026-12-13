@@ -58,8 +58,7 @@ class WebCrawlerWorkflow(BaseWorkflow):
 
         # Create a safe workspace name from first URL
         first_url = urls[0] if urls else "unknown"
-        safe_url = first_url.replace("https://", "").replace("http://", "").replace("/", "_").replace(":", "_")
-        workspace_dir = f"/opt/darkmoon/out/web_crawler_{safe_url}"
+        workspace_dir = self.workspace_dir("web_crawler", urls)
 
         # ========================================
         # STEP 0: Create workspace
