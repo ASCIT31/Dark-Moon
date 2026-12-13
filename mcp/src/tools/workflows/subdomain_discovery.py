@@ -42,7 +42,7 @@ class SubdomainDiscoveryWorkflow(BaseWorkflow):
         steps = {}
 
         if not isinstance(domain, str) or not domain.strip() or any(
-            ch in domain for ch in ("\\n", "\\r", "\\0")
+            ch in domain for ch in ("\n", "\r", "\0")
         ):
             return {"success": False, "error": "domain must be a non-empty single-line string", "complete": False}
 
