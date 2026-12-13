@@ -152,7 +152,7 @@ impl TargetScope {
             Host::Domain(domain) => {
                 let host = domain.trim_end_matches('.').to_ascii_lowercase();
                 let allowed = self.domains.iter().any(|rule| {
-                    host == *rule || host.strip_suffix(rule.as_str()).is_some_and(|prefix| prefix.ends_with('.'))
+                    host == rule.as_str() || host.strip_suffix(rule.as_str()).is_some_and(|prefix| prefix.ends_with('.'))
                 });
                 if !allowed {
                     return Err(ScopeError::OutOfScope(host));
