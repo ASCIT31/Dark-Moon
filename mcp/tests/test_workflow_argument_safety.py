@@ -60,7 +60,8 @@ def test_vulnerability_scan_quotes_target_file_payload():
 
     result = workflow.scan_vulnerabilities([target])
 
-    assert result["success"] is True
+    assert result["workflow"] == "scan_vulnerabilities"
+    assert result["has_errors"] is False
     assert len(client.commands) == 1
     assert shlex.quote(target) in client.commands[0]
     assert "PWNED" not in client.commands[0].split("printf", 1)[0]
@@ -87,6 +88,7 @@ def test_web_crawler_quotes_url_payload_before_shell_write():
 
     result = workflow.crawl_website([url], include_wayback=False)
 
-    assert result["success"] is True
+    assert result["workflow"] == "crawl_website"
+    assert result["has_errors"] is False
     assert len(client.commands) == 1
     assert shlex.quote(url) in client.commands[0]
