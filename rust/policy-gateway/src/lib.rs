@@ -71,7 +71,7 @@ impl TargetScope {
             if raw.is_empty() {
                 continue;
             }
-            if raw.chars().any(|c| c.is_whitespace()) || raw.contains(['/', ':', '@', '?', '#', '*']) {
+            if raw.chars().any(|c| c.is_whitespace() || "/:@?#*".contains(c)) {
                 return Err(ScopeError::InvalidDomainRule(raw.to_owned()));
             }
 
