@@ -48,18 +48,23 @@ class PortScanWorkflow(BaseWorkflow):
         """
         steps = {}
 
-        # Normalize target to list
+        # Normalize and validate target values before using them as input data.
         if isinstance(target, str):
             targets = [target]
-            target_str = target
-        else:
+        elif isinstance(target, list):
             targets = target
-            target_str = ",".join(targets[:3]) + ("..." if len(targets) > 3 else "")
+        else:
+            return {"success": False, "error": "target must be a hostname, IP or list of targets", "complete": False}
+
+        if not targets or any(
+            not isinstance(value, str)
+            or not value.strip()
+            or any(ch in value for ch in ("\\n", "\\r", "\\0"))
+            for value in targets
+        ):
+            return {"success": False, "error": "targets must be non-empty single-line strings", "complete": False}
 
         workspace_dir = self.workspace_dir("port_scan", targets)
-
-        if any(any(ch in target for ch in ("\n", "\r", "\0")) for target in targets):
-            return {"success": False, "error": "targets must be single-line host/IP values", "complete": False}
 
         # ========================================
         # Calculate timeout distribution
