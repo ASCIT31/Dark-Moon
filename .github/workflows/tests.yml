@@ -1,5 +1,7 @@
 name: Tests
 
+# Re-run CI after Actions was enabled in this fork.
+
 # Runs on every push and PR, in EVERY repo (no repo guard): the MCP server suite
 # (storage, findings push, attack paths, privacy filter, port scan, allowlist)
 # and the Terminal Explorer (local data adapter + renderer helpers).
