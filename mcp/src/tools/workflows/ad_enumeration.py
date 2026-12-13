@@ -66,8 +66,7 @@ class ADEnumerationWorkflow(BaseWorkflow):
             bloodhound_timeout = 0
 
         # Sanitize dc_ip for workspace
-        safe_dc_ip = dc_ip.replace("'", "").replace(";", "").replace("&", "")
-        workspace_dir = f"/opt/darkmoon/out/ad_enum_{safe_dc_ip.replace('.', '_')}"
+        workspace_dir = self.workspace_dir("ad_enum", dc_ip)
 
         # ========================================
         # STEP 0: Create workspace
