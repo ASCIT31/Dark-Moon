@@ -1,0 +1,12 @@
+[package]
+name = "darkmoon-policy-gateway"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+license = "AGPL-3.0-only"
+description = "Fail-closed target-scope policy primitives for DarkMoon"
+
+[dependencies]
+ipnet = "2.12.2"
+url = "2.5.9"
