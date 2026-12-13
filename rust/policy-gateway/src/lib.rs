@@ -332,7 +332,7 @@ attacker.invalid"
     fn parses_csv_configuration() {
         let scope = TargetScope::from_csv("example.com, api.example.net", "192.0.2.0/24")
             .expect("valid CSV scope");
-        assert!(scope.check_target("portal.example.net").is_ok());
+        assert!(scope.check_target("portal.api.example.net").is_ok());
         assert!(scope.check_target("https://outside.invalid").is_err());
     }
 }
