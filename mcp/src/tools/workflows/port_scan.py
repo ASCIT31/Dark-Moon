@@ -84,7 +84,7 @@ class PortScanWorkflow(BaseWorkflow):
         targets_file = f"{workspace_dir}/targets.txt"
         target_payload = shlex.quote("\n".join(targets))
         self.docker_client.execute_command(
-            f"printf '%s\n' {target_payload} > {shlex.quote(targets_file)}",
+            f"printf '%s\\n' {target_payload} > {shlex.quote(targets_file)}",
             timeout=setup_timeout
         )
 
@@ -149,7 +149,7 @@ class PortScanWorkflow(BaseWorkflow):
         if http_urls:
             httpx_input = f"{workspace_dir}/httpx_input.txt"
             # Service URLs are target-controlled output; quote the complete data payload.
-            httpx_payload = shlex.quote("\\n".join(http_urls))
+            httpx_payload = shlex.quote("\n".join(http_urls))
             self.docker_client.execute_command(
                 f"printf '%s\\n' {httpx_payload} > {shlex.quote(httpx_input)}",
                 timeout=setup_timeout
