@@ -5,6 +5,7 @@ Fast subdomain enumeration with live host verification.
 Uses subfinder for passive enumeration and httpx for live host probing.
 """
 
+import shlex
 from typing import Dict, Any
 from src.tools.workflows.base import BaseWorkflow
 
@@ -89,10 +90,11 @@ class SubdomainDiscoveryWorkflow(BaseWorkflow):
         live_urls = []
 
         if subdomains:
-            # Write subdomains to file for httpx (already discovered, safe)
+            # Subdomains come from external DNS/OSINT results; treat them as untrusted data.
             httpx_input = f"{workspace_dir}/httpx_input.txt"
+            subdomain_payload = shlex.quote("\n".join(subdomains))
             self.docker_client.execute_command(
-                f"echo '{chr(10).join(subdomains)}' > {httpx_input}",
+                f"printf '%s\\n' {subdomain_payload} > {shlex.quote(httpx_input)}",
                 timeout=setup_timeout
             )
 
