@@ -128,7 +128,7 @@ check "stack rebuilt"             'grep -q "rebuilt CLEAN" "$D/out"'
 echo "8. provider dotenv values are parsed as data, not executed"
 new_dir env_injection
 marker="$D/SHOULD_NOT_EXECUTE"
-printf 'ANTHROPIC_BASE_URL=http://127.0.0.1:1/v1\\nANTHROPIC_MODEL=$(touch %s)\\n' "$marker" > "$D/.opencode.env"
+printf 'ANTHROPIC_BASE_URL=http://127.0.0.1:1/v1\nANTHROPIC_MODEL=$(touch %s)\n' "$marker" > "$D/.opencode.env"
 run_notty --yes
 check "exit 0"                       '[ "$(cat "$D/rc")" = 0 ]'
 check "provider config recognized"   'grep -q "provider already configured" "$D/out"'
