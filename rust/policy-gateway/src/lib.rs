@@ -25,13 +25,18 @@ pub enum ScopeError {
 impl std::fmt::Display for ScopeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ScopeNotConfigured => write!(f, "no target scope is configured; refusing network action"),
+            Self::ScopeNotConfigured => {
+                write!(f, "no target scope is configured; refusing network action")
+            },
             Self::InvalidTarget(value) => write!(f, "invalid target: {value}"),
             Self::InvalidDomainRule(value) => write!(f, "invalid domain scope rule: {value}"),
             Self::InvalidNetworkRule(value) => write!(f, "invalid CIDR scope rule: {value}"),
             Self::OutOfScope(value) => write!(f, "target is outside the authorized scope: {value}"),
             Self::ResolvedAddressOutOfScope(value) => {
-                write!(f, "resolved destination address is outside the authorized CIDR scope: {value}")
+                write!(
+                    f,
+                    "resolved destination address is outside the authorized CIDR scope: {value}"
+                )
             }
         }
     }
@@ -71,7 +76,10 @@ impl TargetScope {
             if raw.is_empty() {
                 continue;
             }
-            if raw.chars().any(|c| c.is_whitespace() || "/:@?#*".contains(c)) {
+            if raw
+                .chars()
+                .any(|c| c.is_whitespace() || "/:@?#*".contains(c))
+            {
                 return Err(ScopeError::InvalidDomainRule(raw.to_owned()));
             }
 
@@ -95,8 +103,8 @@ impl TargetScope {
             if raw.is_empty() {
                 continue;
             }
-            let network = IpNet::from_str(raw)
-                .map_err(|_| ScopeError::InvalidNetworkRule(raw.to_owned()))?;
+            let network =
+                IpNet::from_str(raw).map_err(|_| ScopeError::InvalidNetworkRule(raw.to_owned()))?;
             parsed_networks.push(network);
         }
 
@@ -136,11 +144,13 @@ impl TargetScope {
         } else {
             format!("https://{raw}/")
         };
-        let parsed = Url::parse(&url_text)
-            .map_err(|_| ScopeError::InvalidTarget(input.to_owned()))?;
+        let parsed =
+            Url::parse(&url_text).map_err(|_| ScopeError::InvalidTarget(input.to_owned()))?;
 
         if parsed.username() != "" || parsed.password().is_some() {
-            return Err(ScopeError::InvalidTarget("userinfo in target URL is not allowed".to_owned()));
+            return Err(ScopeError::InvalidTarget(
+                "userinfo in target URL is not allowed".to_owned(),
+            ));
         }
         if parsed.host().is_none() {
             return Err(ScopeError::InvalidTarget(input.to_owned()));
@@ -152,7 +162,10 @@ impl TargetScope {
             Host::Domain(domain) => {
                 let host = domain.trim_end_matches('.').to_ascii_lowercase();
                 let allowed = self.domains.iter().any(|rule| {
-                    host == rule.as_str() || host.strip_suffix(rule.as_str()).is_some_and(|prefix| prefix.ends_with('.'))
+                    host == rule.as_str()
+                        || host
+                            .strip_suffix(rule.as_str())
+                            .is_some_and(|prefix| prefix.ends_with('.'))
                 });
                 if !allowed {
                     return Err(ScopeError::OutOfScope(host));
@@ -209,11 +222,8 @@ mod tests {
     use super::*;
 
     fn sample_scope() -> TargetScope {
-        TargetScope::new(
-            ["example.com"],
-            ["192.0.2.0/24", "2001:db8:abcd::/48"],
-        )
-        .expect("valid test scope")
+        TargetScope::new(["example.com"], ["192.0.2.0/24", "2001:db8:abcd::/48"])
+            .expect("valid test scope")
     }
 
     #[test]
@@ -221,7 +231,11 @@ mod tests {
         let scope = sample_scope();
         assert!(scope.check_target("example.com").is_ok());
         assert!(scope.check_target("https://api.example.com/v1").is_ok());
-        assert!(scope.check_target("https://deep.api.example.com:8443/").is_ok());
+        assert!(
+            scope
+                .check_target("https://deep.api.example.com:8443/")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -251,7 +265,11 @@ mod tests {
     #[test]
     fn handles_ipv6_literals_with_cidr_scope() {
         let scope = sample_scope();
-        assert!(scope.check_target("https://[2001:db8:abcd::42]:8443").is_ok());
+        assert!(
+            scope
+                .check_target("https://[2001:db8:abcd::42]:8443")
+                .is_ok()
+        );
         assert!(matches!(
             scope.check_target("https://[2001:db8:abce::42]"),
             Err(ScopeError::OutOfScope(_))
@@ -261,7 +279,11 @@ mod tests {
     #[test]
     fn checks_resolved_addresses_separately() {
         let scope = sample_scope();
-        assert!(scope.check_resolved_ip("192.0.2.12".parse().unwrap()).is_ok());
+        assert!(
+            scope
+                .check_resolved_ip("192.0.2.12".parse().unwrap())
+                .is_ok()
+        );
         assert!(matches!(
             scope.check_resolved_ip("203.0.113.12".parse().unwrap()),
             Err(ScopeError::ResolvedAddressOutOfScope(_))
@@ -272,7 +294,10 @@ mod tests {
     fn empty_scope_fails_closed() {
         let scope = TargetScope::new(std::iter::empty::<&str>(), std::iter::empty::<&str>())
             .expect("empty scope is a valid configuration state");
-        assert_eq!(scope.check_target("example.com"), Err(ScopeError::ScopeNotConfigured));
+        assert_eq!(
+            scope.check_target("example.com"),
+            Err(ScopeError::ScopeNotConfigured)
+        );
     }
 
     #[test]
@@ -283,8 +308,10 @@ mod tests {
             Err(ScopeError::InvalidTarget(_))
         ));
         assert!(matches!(
-            scope.check_target("example.com
-attacker.invalid"),
+            scope.check_target(
+                "example.com
+attacker.invalid"
+            ),
             Err(ScopeError::InvalidTarget(_))
         ));
     }
