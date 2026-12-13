@@ -6,6 +6,7 @@ Uses naabu for port scanning and httpx for HTTP service verification.
 """
 
 import re
+import shlex
 from typing import Dict, Any, List, Optional, Union
 from src.tools.workflows.base import BaseWorkflow
 
@@ -57,6 +58,9 @@ class PortScanWorkflow(BaseWorkflow):
 
         workspace_dir = self.workspace_dir("port_scan", targets)
 
+        if any(any(ch in target for ch in ("\\n", "\\r", "\\0")) for target in targets):
+            return {"success": False, "error": "targets must be single-line host/IP values", "complete": False}
+
         # ========================================
         # Calculate timeout distribution
         # Reserve 10s for setup, split remaining between steps
@@ -76,11 +80,11 @@ class PortScanWorkflow(BaseWorkflow):
             parse_json=False,
         )
 
-        # Write targets to file (escape single quotes to prevent shell injection)
+        # Pass target data as one shell-quoted printf argument; never interpolate it as shell syntax.
         targets_file = f"{workspace_dir}/targets.txt"
-        escaped_targets = [t.replace("'", "'\\''") for t in targets]
+        target_payload = shlex.quote("\\n".join(targets))
         self.docker_client.execute_command(
-            f"echo '{chr(10).join(escaped_targets)}' > {targets_file}",
+            f"printf '%s\\n' {target_payload} > {shlex.quote(targets_file)}",
             timeout=setup_timeout
         )
 
@@ -144,9 +148,10 @@ class PortScanWorkflow(BaseWorkflow):
 
         if http_urls:
             httpx_input = f"{workspace_dir}/httpx_input.txt"
-            # URLs are already formatted, no user input here
+            # Service URLs are target-controlled output; quote the complete data payload.
+            httpx_payload = shlex.quote("\\n".join(http_urls))
             self.docker_client.execute_command(
-                f"echo '{chr(10).join(http_urls)}' > {httpx_input}",
+                f"printf '%s\\n' {httpx_payload} > {shlex.quote(httpx_input)}",
                 timeout=setup_timeout
             )
 
