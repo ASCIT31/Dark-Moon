@@ -49,8 +49,7 @@ class SubdomainDiscoveryWorkflow(BaseWorkflow):
         httpx_timeout = remaining_timeout - subfinder_timeout  # 40% for live probing
 
         # Sanitize domain for workspace name
-        safe_domain = domain.replace("'", "").replace(";", "").replace("&", "")
-        workspace_dir = f"/opt/darkmoon/out/subdomain_discovery_{safe_domain}"
+        workspace_dir = self.workspace_dir("subdomain_discovery", domain)
 
         # ========================================
         # STEP 0: Create workspace
