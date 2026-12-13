@@ -47,7 +47,7 @@ class WebCrawlerWorkflow(BaseWorkflow):
 
         if not isinstance(urls, list) or not urls:
             return {"success": False, "error": "urls must be a non-empty list", "complete": False}
-        if any(not isinstance(url, str) or any(ch in url for ch in ("\\n", "\\r", "\\0")) for url in urls):
+        if any(not isinstance(url, str) or any(ch in url for ch in ("\n", "\r", "\0")) for url in urls):
             return {"success": False, "error": "urls must be single-line strings", "complete": False}
         if not isinstance(depth, int) or isinstance(depth, bool) or not 1 <= depth <= 10:
             return {"success": False, "error": "depth must be an integer from 1 to 10", "complete": False}
@@ -80,9 +80,9 @@ class WebCrawlerWorkflow(BaseWorkflow):
 
         # Treat complete URLs as untrusted data and keep them out of shell syntax.
         urls_file = f"{workspace_dir}/start_urls.txt"
-        url_payload = shlex.quote("\\n".join(urls))
+        url_payload = shlex.quote("\n".join(urls))
         self.docker_client.execute_command(
-            f"printf '%s\\\\n' {url_payload} > {shlex.quote(urls_file)}",
+            f"printf '%s\\n' {url_payload} > {shlex.quote(urls_file)}",
             timeout=setup_timeout
         )
 
