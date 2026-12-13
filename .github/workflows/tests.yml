@@ -82,4 +82,4 @@ jobs:
         run: cargo fmt --manifest-path rust/policy-gateway/Cargo.toml --all -- --check
 
       - name: Test Rust target policy
-        run: cargo test --manifest-path rust/policy-gateway/Cargo.toml --locked
+        run: cargo test --manifest-path rust/policy-gateway/Cargo.toml
