@@ -197,6 +197,12 @@ The screenshots below are the **paid Darkmoon Pro** web dashboard. They are **no
 <table>
 <tr>
 <td colspan="2" valign="top">
+<img src="docs/pics/pro/home-campaign-map.png" alt="Darkmoon Pro home page on an OWASP Juice Shop lab campaign: tiles with 40 findings, 6 critical, 17 assets and 0 proven paths, the findings of the selected REST API asset, and a circular map with the campaign at the centre, one bubble per asset, a ring counting findings per severity and an outer band placing each finding at its minute of discovery" />
+<p align="center"><b>Pro: home page, one campaign on one map.</b> From the centre out: the campaign and its domains, one bubble per asset, the exact number of findings per severity, then the minute each finding was discovered. Select an asset and its findings open on the left. Shown here: OWASP Juice Shop in an isolated lab, 40 findings on 17 assets.</p>
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
 <img src="docs/pics/pro/campaign-map.png" alt="Darkmoon Pro campaign map of the anonymised OWASP Juice Shop campaign: Internet, Edge, Application and Data zones holding 43 assets (target host, open ports, technologies, API routes and endpoints, databases), edges labelled contains, stack, endpoint, runs and root, and per-asset finding counts with the Juice Shop Express application carrying 8 findings" />
 <p align="center"><b>Pro: campaign map.</b> Every asset the agents found, placed in its zone (Internet, Edge, Application, Data) and wired with labelled edges (<code>contains</code>, <code>stack</code>, <code>endpoint</code>, <code>runs</code>, <code>root</code>), with the finding count on each asset. Shown here: an anonymised real OWASP Juice Shop campaign, 43 assets and 57 findings.</p>
 </td>
@@ -214,7 +220,7 @@ The screenshots below are the **paid Darkmoon Pro** web dashboard. They are **no
 <tr>
 <td width="50%" valign="top">
 <img src="docs/pics/pro/dashboard.png" alt="Darkmoon Pro dashboard: 3 projects, 3 targets, 14 campaigns and 371 vulnerabilities, vulnerabilities by severity with percentages, a security posture table with Cyber Score grade, latest assessment and first action per project (OWASP Juice Shop first), and the start of the Last campaigns table with per-severity counts, risk, date and comparison with the previous scan" />
-<p align="center"><b>Pro: live web dashboard with campaign history.</b> Projects, targets, campaigns and vulnerabilities at a glance, findings split by severity, a security posture table giving each project its Cyber Score grade, latest assessment and first treatment action, and every campaign with its counts and a comparison with the previous scan.</p>
+<p align="center"><b>Pro: Overview tab with campaign history.</b> Projects, targets, campaigns and vulnerabilities at a glance, findings split by severity, a security posture table giving each project its Cyber Score grade, latest assessment and first treatment action, and every campaign with its counts and a comparison with the previous scan.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/pics/pro/project-sunburst.png" alt="Darkmoon Pro project sunburst of the OWASP Juice Shop project: latest campaign of 29 Sep with 31 findings across 37 assets, rings from Internet to the host, service, application and one segment per finding coloured by severity, assets with no finding in green, and a Findings per campaign chart tracking critical, high, medium and low counts across 11 campaigns from 26 Apr to 29 Sep" />
