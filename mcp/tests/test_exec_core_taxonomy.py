@@ -22,6 +22,7 @@ STABLE = {
     "admin.treatment_action.update", "admin.maintenance_policy.replace", "admin.credential.create",
     "admin.credential.update", "admin.credential.delete", "admin.webhook.create", "admin.webhook.delete",
     "admin.schedule.create", "admin.schedule.update", "admin.schedule.delete", "admin.operator_path.change",
+    "admin.campaign.delete", "admin.project.delete",
     "admin.finding.quarantine_review", "admin.evidence_token.revoke", "campaign.launch", "campaign.stop",
 }
 
