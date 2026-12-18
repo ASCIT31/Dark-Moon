@@ -76,6 +76,15 @@ def test_false_positives_are_neither_listed_nor_counted(store):
 
 
 def test_unrecognised_severities_never_read_as_no_significant_finding(store):
-    md = _report([F(1, "very high", "exploited"), F(2, "P1", "confirmed")])
+    # labels with no level word and no CVSS score (a level named in the text is normalised: see the next test)
+    md = _report([F(1, "P0", "exploited"), F(2, "P1", "confirmed")])
     assert "NO SIGNIFICANT FINDING" not in md and "not a proof that none exists" not in md
     assert "SEVERITY NOT RECOGNISED" in md and "2 finding(s)" in md
+
+
+def test_a_level_written_in_words_is_counted(store):
+    # « Critical (CVSS 9.2) » / « very high » / no label with a 9.2 score were « Unrated »
+    md = _report([F(1, "Critical (CVSS 9.2)", "confirmed", cvss_score=9.2), F(2, "very high", "confirmed"),
+                  F(3, "", "confirmed", cvss_score=9.2)])
+    assert "SEVERITY NOT RECOGNISED" not in md
+    assert "2 critical and 1 high severity findings" in md

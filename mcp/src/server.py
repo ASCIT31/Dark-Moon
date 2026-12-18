@@ -1294,6 +1294,14 @@ def main():
         security_log.configure()
     except Exception:  # noqa: BLE001 - logging set-up never stops the server
         pass
+    # findings stored with a severity in the model's own words, projects named with an invented identifier: the
+    # same rule as a new push / a new project, applied once to what earlier versions stored
+    for _repair in ("api.severity_norm:repair_stored", "api.project_names:repair_stored_names"):
+        try:
+            _mod, _fn = _repair.split(":")
+            getattr(__import__(_mod, fromlist=[_fn]), _fn)()
+        except Exception:  # noqa: BLE001 - a repair never stops the server
+            logging.getLogger("darkmoon").warning("%s at start failed", _repair, exc_info=True)
     # Print startup info
     print("=" * 60)
     print("Darkmoon MCP Server")

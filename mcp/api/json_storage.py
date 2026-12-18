@@ -408,34 +408,69 @@ def load_report_content(report_path: str) -> Optional[str]:
 # Lookup helpers
 # ---------------------------------------------------------------------------
 
+def host_key(value: Any) -> str:
+    """The identity of a site, for matching a new campaign to a stored target: lower case, without scheme, user info,
+    path, query, default port, trailing dot or a leading « www. » (« http://shop.example.com/ » and
+    « www.shop.example.com » are one site)."""
+    v = str(value or "").strip().lower()
+    if "://" in v:
+        scheme, v = v.split("://", 1)
+    else:
+        scheme = ""
+    v = re.split(r"[/?#]", v, maxsplit=1)[0].rsplit("@", 1)[-1]
+    if v.startswith("["):                                   # [IPv6]:port
+        return v[1:].split("]", 1)[0]
+    if v.count(":") == 1:
+        h, port = v.split(":", 1)
+        if port in ("", "80", "443") or (scheme == "http" and port == "80") or (scheme == "https" and port == "443"):
+            v = h
+    v = v.rstrip(".")
+    return v[4:] if v.startswith("www.") and v.count(".") >= 2 else v
+
+
+def ip_key(value: Any) -> str:
+    """The address when the value IS an IP address, else "". A model sometimes sends « unresolved », « N/A » or the
+    host itself as the IP: such text never matches another target (two unrelated sites both sending
+    « unresolved » must never share a target)."""
+    import ipaddress
+    v = str(value or "").strip().strip("[]")
+    try:
+        return str(ipaddress.ip_address(v))
+    except ValueError:
+        return ""
+
+
 def find_target_by_host_or_ip(host: Optional[str] = None, ip: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """
     Find a target by host or IP.
-    Host match is case-insensitive, with subdomain fallback:
+    Host match on the site identity (``host_key``), with subdomain fallback:
     - Exact match wins
     - Then: if queried host is a subdomain of a stored target host, return that target
       (e.g. wp.example.com -> example.com)
+    The IP matches only when both values are real IP addresses, and never joins two different host names.
     """
-    host_norm = (host or "").strip().lower()
-    # Strip scheme/path if accidentally included (e.g. https://example.com)
-    if "://" in host_norm:
-        host_norm = host_norm.split("://", 1)[1].split("/")[0]
-    ip_norm = (ip or "").strip()
+    host_norm = host_key(host)
+    if ip_key(host_norm):          # the host is an address: compare it as one
+        host_norm = ip_key(host_norm)
+    ip_norm = ip_key(ip)
 
     subdomain_match = None
 
     for t in load_targets():
-        t_host = str(t.get("host", "")).strip().lower()
-        t_ip = str(t.get("ip", "")).strip()
+        t_host = host_key(t.get("host"))
+        if ip_key(t_host):
+            t_host = ip_key(t_host)
+        t_ip = ip_key(t.get("ip"))
 
         # Exact match — highest priority
         if host_norm and t_host == host_norm:
             return t
-        if ip_norm and t_ip == ip_norm:
+        # same address: one target only when one side has no host name (shared hosting / CDN: one IP, many sites)
+        if ip_norm and t_ip == ip_norm and (not host_norm or ip_key(host_norm) or not t_host or ip_key(t_host)):
             return t
 
         # Subdomain match — queried host ends with .{stored_host}
-        if host_norm and t_host and host_norm.endswith("." + t_host):
+        if host_norm and t_host and not ip_key(t_host) and host_norm.endswith("." + t_host):
             if subdomain_match is None:
                 subdomain_match = t
 
