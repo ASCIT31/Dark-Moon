@@ -54,6 +54,8 @@ The names were chosen to map easily onto common SIEM schemas (category / action 
 | `admin.operator_path.change` | configuration | operator_path_change | success → low, failure → medium | An operator-declared attack path was created, changed, deleted or restored. |
 | `admin.schedule.create` | configuration | schedule_create | success → low, failure → medium | A scheduled campaign was created. |
 | `admin.schedule.delete` | configuration | schedule_delete | success → low, failure → medium | A scheduled campaign was deleted. |
+| `admin.campaign.delete` | configuration | campaign_delete | success → medium, failure → medium | A campaign and its stored results were deleted. |
+| `admin.project.delete` | configuration | project_delete | success → medium, failure → medium | A project, its campaigns, their stored results and its target were deleted. |
 | `admin.schedule.update` | configuration | schedule_update | success → low, failure → medium | A scheduled campaign was changed. |
 | `admin.treatment_action.update` | configuration | treatment_action_update | success → low, failure → medium | A treatment action's status or declarations were changed. |
 | `admin.webhook.create` | configuration | webhook_create | success → low, failure → medium | A webhook was registered. |

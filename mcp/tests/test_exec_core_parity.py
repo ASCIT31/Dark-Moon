@@ -34,7 +34,7 @@ CORE = MCP / "api" / "exec_core"
 FIXTURES = MCP / "tests" / "fixtures" / "exec_core"
 VENDORED = MCP.parent / "conf" / "plugins" / "darkmoon-explorer" / "_vendor" / "exec_core"
 
-INIT_SHA256 = "754359dd9d92f36f34f1daac124c8649f0f66a51d5e6982a0f4b4121805dd5a6"
+INIT_SHA256 = "55e271c1b1a1fa0e81d9e905ce6ceab3aa9197ee4c4d7f51deda1f81723a461c"
 SHARED_SHA256 = {
     "coverage_signals.py": "709bde05795a7b5f0ed83d0b700933542f14fa697c0dbba8755abf653e3bdb1f",
     "exec_score.py": "94e6bd24282becd2e382dc02556cd4ae90eea7ba5b898473516d112615b3bd94",
@@ -46,7 +46,7 @@ SHARED_TESTS_SHA256 = {
     "test_exec_core_actions.py": "dddf9d25e8c1b1d88c1dc00e266e81438239ce894598ba57ae771131c7fd58ee",
     "test_exec_core_executive.py": "b6eb28e4b4f67684b0317162383fb5c3165fd6e4c3f27efaeaa7f3a191e14da6",
     "test_exec_core_maintenance.py": "b01da7cc688fe4e6f3efde0cb53c55ecc678c1885b201fdf21592b28262df1a7",
-    "test_exec_core_taxonomy.py": "f55f8efaac308b2600c52c0bc8388bb0d89cf12ddc5565161a66cecdaf4eb35a",
+    "test_exec_core_taxonomy.py": "40cbab2ca40d025a93682c152af47acbdcbce085151b689d3892c6f4637b97a7",
     "test_exec_core_frameworks.py": "d4816a3bfa29a441309653a38687d5d40d13dd6d881988fa32a5002f198317b1",
     "test_exec_core_report_model.py": "df02fcf170f4533b5749ce2f70d8fd38d845097d1c1030e8158969c16afdf7d9",
     "test_run_binding.py": "d5f937f95b77269ae9f33f782b081b8a8968d7ddfd229f0759e48ebe67863187",
