@@ -588,9 +588,10 @@ def _init_live_campaign_unlocked(
         existing_project.setdefault("tags", [])
         save_project(existing_project)
     else:
+        from api.project_names import auto_project_name
         save_project({
             "id": project_id,
-            "name": project_name,
+            "name": auto_project_name(project_name, target_host),
             "description": f"Assessment on {target_host}",
             "created_at": now,
             "target_id": target_id,
@@ -601,8 +602,14 @@ def _init_live_campaign_unlocked(
     if existing_target:
         existing_target["project_id"] = project_id
         if allow_target_dedup:  # D-PROD-1: an undetermined target never replaces the stored one
-            existing_target["host"] = target_host
-            existing_target["ip"] = target_ip
+            from api.json_storage import host_key, ip_key
+            # a target reached through its parent domain or its IP keeps its own host (a campaign on
+            # wp.example.com never renames example.com); a real stored address is never replaced by a non-address
+            # (« unresolved »)
+            if not existing_target.get("host") or host_key(existing_target.get("host")) == host_key(target_host):
+                existing_target["host"] = target_host
+            if ip_key(target_ip) or not ip_key(existing_target.get("ip")):
+                existing_target["ip"] = target_ip
         existing_target["ports"] = ports
         existing_target["technologies"] = technologies
         existing_target["os"] = os_info
@@ -876,7 +883,11 @@ def _push_finding_unlocked(
     finding["campaign_id"] = campaign_id
     finding["project_id"] = campaign.get("project_id")
     finding["target_id"] = campaign.get("target_id")
-    finding["severity"] = str(finding.get("severity", "info")).strip().lower()
+    finding.setdefault("severity", "info")
+    # lower-cased; « Critical (CVSS 9.2) », « critique »... stored as one of the five levels (else: band of the CVSS),
+    # the agent's word kept in severity_reported
+    from api import severity_norm
+    severity_norm.apply(finding)
     # an agent pushes only exploited / confirmed / unconfirmed: false_positive, quarantined, remediated… are operator
     # decisions. Anything else is stored as unconfirmed, the agent's word kept in ``status_reported``, with a warning.
     from api.exec_core import identity as _push_identity

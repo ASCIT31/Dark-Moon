@@ -71,7 +71,7 @@ EVENTS: Dict[str, tuple] = {
     "admin.schedule.create": ("configuration", "schedule_create", _ADMIN, "A scheduled campaign was created."),
     "admin.schedule.update": ("configuration", "schedule_update", _ADMIN, "A scheduled campaign was changed."),
     "admin.schedule.delete": ("configuration", "schedule_delete", _ADMIN, "A scheduled campaign was deleted."),
-    # Sicame 18/12: deleting stored results is irreversible: medium even when it succeeds
+    # deleting stored results is irreversible: medium even when it succeeds
     "admin.campaign.delete": ("configuration", "campaign_delete", {"success": "medium", "failure": "medium"},
                               "A campaign and its stored results were deleted."),
     "admin.project.delete": ("configuration", "project_delete", {"success": "medium", "failure": "medium"},
