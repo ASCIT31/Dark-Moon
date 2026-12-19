@@ -169,26 +169,55 @@ fi
 # ─────────────────────────────────────────────────────────────────
 # Detect if provider already configured
 # ─────────────────────────────────────────────────────────────────
+# Read values from the saved dotenv file as data. Never source/eval this file:
+# it contains user-controlled provider names, model IDs, URLs and API keys.
+saved_env_value() {
+  local wanted="$1"
+  local line value
+  while IFS= read -r line; do
+    line=${line%$'\015'}
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      "$wanted="*)
+        printf '%s' "${line#*=}"
+        return 0
+        ;;
+      "$wanted:"*)
+        value="${line#*:}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        printf '%s' "$value"
+        return 0
+        ;;
+    esac
+  done <<< "$SAVED_OPENCODE_ENV"
+  return 1
+}
+
 SKIP_PROVIDER_FORM=false
 if [ -n "${SAVED_OPENCODE_ENV}" ]; then
-  set +u
-  eval "$(echo "${SAVED_OPENCODE_ENV}" | sed 's/:[[:space:]]\+/=/g' | sed 's/\r//' | grep -E '^[A-Z_]+=.+')" 2>/dev/null || true
-  set -u
+  SAVED_OPENROUTER_PROVIDER="$(saved_env_value OPENROUTER_PROVIDER || true)"
+  SAVED_OPENROUTER_API_KEY="$(saved_env_value OPENROUTER_API_KEY || true)"
+  SAVED_OPENCODE_MODEL="$(saved_env_value OPENCODE_MODEL || true)"
+  SAVED_LOCAL_MODE="$(saved_env_value OPENCODE_LOCAL_MODE || true)"
+  SAVED_LOCAL_PROVIDER_ID="$(saved_env_value OPENCODE_LOCAL_PROVIDER_ID || true)"
+  SAVED_LOCAL_BASE_URL="$(saved_env_value OPENCODE_LOCAL_BASE_URL || true)"
+  SAVED_LOCAL_MODEL="$(saved_env_value OPENCODE_LOCAL_MODEL || true)"
+  SAVED_ANTHROPIC_BASE_URL="$(saved_env_value ANTHROPIC_BASE_URL || true)"
+  SAVED_ANTHROPIC_MODEL="$(saved_env_value ANTHROPIC_MODEL || true)"
 
-  if [ -n "${OPENROUTER_PROVIDER:-}" ] && \
-     [ -n "${OPENROUTER_API_KEY:-}" ] && \
-     [ -n "${OPENCODE_MODEL:-}" ]; then
+  if [ -n "$SAVED_OPENROUTER_PROVIDER" ] && \
+     [ -n "$SAVED_OPENROUTER_API_KEY" ] && \
+     [ -n "$SAVED_OPENCODE_MODEL" ]; then
     SKIP_PROVIDER_FORM=true
-  elif [ "${OPENCODE_LOCAL_MODE:-}" = "true" ] && \
-       [ -n "${OPENCODE_LOCAL_PROVIDER_ID:-}" ] && \
-       [ -n "${OPENCODE_LOCAL_BASE_URL:-}" ] && \
-       [ -n "${OPENCODE_LOCAL_MODEL:-}" ]; then
+  elif [ "$SAVED_LOCAL_MODE" = "true" ] && \
+       [ -n "$SAVED_LOCAL_PROVIDER_ID" ] && \
+       [ -n "$SAVED_LOCAL_BASE_URL" ] && \
+       [ -n "$SAVED_LOCAL_MODEL" ]; then
     SKIP_PROVIDER_FORM=true
-  elif [ -n "${ANTHROPIC_BASE_URL:-}" ] && [ -n "${ANTHROPIC_MODEL:-}" ]; then
+  elif [ -n "$SAVED_ANTHROPIC_BASE_URL" ] && [ -n "$SAVED_ANTHROPIC_MODEL" ]; then
     SKIP_PROVIDER_FORM=true
   fi
 fi
-
 # ─────────────────────────────────────────────────────────────────
 # LLM Provider configuration
 # ─────────────────────────────────────────────────────────────────

@@ -1,5 +1,7 @@
 name: Tests
 
+# Re-run CI after Actions was enabled in this fork.
+
 # Runs on every push and PR, in EVERY repo (no repo guard): the MCP server suite
 # (storage, findings push, attack paths, privacy filter, port scan, allowlist)
 # and the Terminal Explorer (local data adapter + renderer helpers).
@@ -14,6 +16,7 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -64,3 +67,22 @@ jobs:
 
       - name: Re-install asks before deleting user data
         run: bash tools/install-tests/test-reinstall-warning.sh
+
+  rust-policy:
+    name: Rust target policy crate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up Rust 1.85
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.85.0
+          components: rustfmt
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/policy-gateway/Cargo.toml --all -- --check
+
+      - name: Test Rust target policy
+        run: cargo test --manifest-path rust/policy-gateway/Cargo.toml

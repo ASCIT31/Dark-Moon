@@ -5,6 +5,7 @@ Kubernetes security audit and misconfiguration detection.
 Uses kubescape, kubectl, kubeletctl, and RBAC analysis for comprehensive assessment.
 """
 
+import shlex
 from typing import Dict, Any, Optional
 from src.tools.workflows.base import BaseWorkflow
 
@@ -69,10 +70,11 @@ class KubernetesAuditWorkflow(BaseWorkflow):
             parse_json=False,
         )
 
-        # Set up kubeconfig environment variable if provided (escape path)
+        # Kubeconfig is operator input; quote it as a single shell value.
         if kubeconfig:
-            escaped_kubeconfig = kubeconfig.replace("'", "'\\''")
-            env_prefix = f"export KUBECONFIG='{escaped_kubeconfig}' && "
+            if any(ch in kubeconfig for ch in ("\n", "\r", "\0")):
+                return {"success": False, "error": "kubeconfig path must be a single-line path", "complete": False}
+            env_prefix = f"export KUBECONFIG={shlex.quote(kubeconfig)} && "
         else:
             env_prefix = ""
 
@@ -88,7 +90,11 @@ class KubernetesAuditWorkflow(BaseWorkflow):
 
         success, findings, output = self.execute_step(
             step_name=f"Kubescape security scan ({scan_type})",
-            command=f"{env_prefix}kubescape scan framework {frameworks} --format json --output {kubescape_output} && cat {kubescape_output}",
+            command=(
+                f"{env_prefix}kubescape scan framework {frameworks} "
+                f"--format json --output {shlex.quote(kubescape_output)} "
+                f"&& cat {shlex.quote(kubescape_output)}"
+            ),
             timeout=kubescape_timeout,
             parse_json=True,
         )
@@ -133,7 +139,10 @@ class KubernetesAuditWorkflow(BaseWorkflow):
         ]
 
         resource_output_file = f"{workspace_dir}/resources.txt"
-        combined_command = " && ".join(resource_commands) + f" > {resource_output_file} 2>&1 && cat {resource_output_file}"
+        combined_command = (
+            " && ".join(resource_commands)
+            + f" > {shlex.quote(resource_output_file)} 2>&1 && cat {shlex.quote(resource_output_file)}"
+        )
 
         success, findings, output = self.execute_step(
             step_name="kubectl resource enumeration",
@@ -168,7 +177,11 @@ class KubernetesAuditWorkflow(BaseWorkflow):
         node_ips_output = f"{workspace_dir}/node_ips.txt"
         success, findings, output = self.execute_step(
             step_name="Get node IPs for kubelet testing",
-            command=f"{env_prefix}kubectl get nodes -o jsonpath='{{.items[*].status.addresses[?(@.type==\"InternalIP\")].address}}' > {node_ips_output} && cat {node_ips_output}",
+            command=(
+                f"{env_prefix}kubectl get nodes "
+                f"-o jsonpath='{{.items[*].status.addresses[?(@.type==\"InternalIP\")].address}}' "
+                f"> {shlex.quote(node_ips_output)} && cat {shlex.quote(node_ips_output)}"
+            ),
             timeout=node_fetch_timeout,
             parse_json=False,
         )
@@ -188,7 +201,10 @@ class KubernetesAuditWorkflow(BaseWorkflow):
                 kubelet_test_output = f"{workspace_dir}/kubelet_{node_ip}.txt"
                 success, findings, output = self.execute_step(
                     step_name=f"Kubelet anonymous access test ({node_ip})",
-                    command=f"kubeletctl scan rce --server {node_ip} > {kubelet_test_output} 2>&1 && cat {kubelet_test_output}",
+                    command=(
+                        f"kubeletctl scan rce --server {shlex.quote(node_ip)} "
+                        f"> {shlex.quote(kubelet_test_output)} 2>&1 && cat {shlex.quote(kubelet_test_output)}"
+                    ),
                     timeout=per_node_timeout,
                     parse_json=False,
                     print_progress=False,
@@ -211,7 +227,10 @@ class KubernetesAuditWorkflow(BaseWorkflow):
         rbac_output = f"{workspace_dir}/rbac_bindings.json"
         success, findings, output = self.execute_step(
             step_name="RBAC analysis",
-            command=f"{env_prefix}kubectl get clusterrolebindings -o json > {rbac_output} && cat {rbac_output}",
+            command=(
+                f"{env_prefix}kubectl get clusterrolebindings -o json "
+                f"> {shlex.quote(rbac_output)} && cat {shlex.quote(rbac_output)}"
+            ),
             timeout=rbac_timeout,
             parse_json=True,
         )

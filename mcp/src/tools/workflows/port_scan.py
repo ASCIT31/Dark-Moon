@@ -6,6 +6,7 @@ Uses naabu for port scanning and httpx for HTTP service verification.
 """
 
 import re
+import shlex
 from typing import Dict, Any, List, Optional, Union
 from src.tools.workflows.base import BaseWorkflow
 
@@ -47,15 +48,23 @@ class PortScanWorkflow(BaseWorkflow):
         """
         steps = {}
 
-        # Normalize target to list
+        # Normalize and validate target values before using them as input data.
         if isinstance(target, str):
             targets = [target]
-            target_str = target
-        else:
+        elif isinstance(target, list):
             targets = target
-            target_str = ",".join(targets[:3]) + ("..." if len(targets) > 3 else "")
+        else:
+            return {"success": False, "error": "target must be a hostname, IP or list of targets", "complete": False}
 
-        workspace_dir = f"/opt/darkmoon/out/port_scan_{target_str.replace('.', '_')}"
+        if not targets or any(
+            not isinstance(value, str)
+            or not value.strip()
+            or any(ch in value for ch in ("\n", "\r", "\0"))
+            for value in targets
+        ):
+            return {"success": False, "error": "targets must be non-empty single-line strings", "complete": False}
+
+        workspace_dir = self.workspace_dir("port_scan", targets)
 
         # ========================================
         # Calculate timeout distribution
@@ -76,11 +85,11 @@ class PortScanWorkflow(BaseWorkflow):
             parse_json=False,
         )
 
-        # Write targets to file (escape single quotes to prevent shell injection)
+        # Pass target data as one shell-quoted printf argument; never interpolate it as shell syntax.
         targets_file = f"{workspace_dir}/targets.txt"
-        escaped_targets = [t.replace("'", "'\\''") for t in targets]
+        target_payload = shlex.quote("\n".join(targets))
         self.docker_client.execute_command(
-            f"echo '{chr(10).join(escaped_targets)}' > {targets_file}",
+            f"printf '%s\\n' {target_payload} > {shlex.quote(targets_file)}",
             timeout=setup_timeout
         )
 
@@ -144,9 +153,10 @@ class PortScanWorkflow(BaseWorkflow):
 
         if http_urls:
             httpx_input = f"{workspace_dir}/httpx_input.txt"
-            # URLs are already formatted, no user input here
+            # Service URLs are target-controlled output; quote the complete data payload.
+            httpx_payload = shlex.quote("\n".join(http_urls))
             self.docker_client.execute_command(
-                f"echo '{chr(10).join(http_urls)}' > {httpx_input}",
+                f"printf '%s\\n' {httpx_payload} > {shlex.quote(httpx_input)}",
                 timeout=setup_timeout
             )
 
