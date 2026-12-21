@@ -65,6 +65,13 @@ def test_azure_names(name, expected, tmp_path):
     assert helper(f"_dm_is_azure_name '{name}'", tmp_path).returncode == expected
 
 
+@pytest.mark.parametrize("name,expected", [("anthropic", 0), ("openai", 0), ("openrouter", 0), ("github-copilot", 0),
+                                           ("amazon-bedrock", 0), ("x.ai_2", 0), ("Mistral AI", 1), ("", 1),
+                                           ("open/router", 1), ("anthropic;id", 1)])
+def test_provider_ids(name, expected, tmp_path):
+    assert helper(f"_dm_valid_provider_id '{name}'", tmp_path).returncode == expected
+
+
 def test_written_env(tmp_path):
     f = tmp_path / "oc.env"
     r = helper(f"_dm_write_azure_env '{f}' '{PROJECT_ENDPOINT}' kimi '{KEY}' false", tmp_path)
@@ -149,6 +156,15 @@ def test_cloud_providers_are_unchanged(tmp_path):
     code, out, left = run_form(tmp_path, ["1", "anthropic", "claude-opus-4-6", KEY])
     assert code == 0, out
     assert read_env(tmp_path) == {"OPENROUTER_PROVIDER": "anthropic", "OPENCODE_MODEL": "claude-opus-4-6",
+                                  "OPENROUTER_API_KEY": KEY}
+
+
+def test_a_display_name_is_asked_again(tmp_path):
+    # « Mistral AI » would give the model « Mistral AI/... », unknown to opencode: refused at once, asked again
+    code, out, left = run_form(tmp_path, ["1", "Mistral AI", "mistral", "mistral-large-latest", KEY])
+    assert code == 0, out
+    assert "Invalid provider name 'Mistral AI'" in out
+    assert read_env(tmp_path) == {"OPENROUTER_PROVIDER": "mistral", "OPENCODE_MODEL": "mistral-large-latest",
                                   "OPENROUTER_API_KEY": KEY}
 
 

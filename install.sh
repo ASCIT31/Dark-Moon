@@ -35,6 +35,10 @@ _dm_azure_resource() {
 # A cloud provider name that means Azure (« Azure AI Foundry », « azure openai », « foundry ») has its own mode.
 _dm_is_azure_name() { printf '%s' "${1:-}" | grep -qiE 'azure|foundry'; }
 
+# A cloud provider is named by its opencode id (anthropic, openai, openrouter, mistral...): the engine builds the model
+# as <provider>/<model>, so a display name such as « Mistral AI » would only fail at the first campaign.
+_dm_valid_provider_id() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]]; }
+
 # Write the Azure provider block of .opencode.env (variables read by conf/apply-settings.sh). Returns 1 with a message.
 _dm_write_azure_env() {  # <file> <endpoint or resource> <deployment> <api key> <chat: true|false>
   local file="$1" res dep="$(_dm_trim "${3:-}")" key="${4:-}" chat="${5:-false}"
@@ -279,8 +283,12 @@ else
     echo ""
 
     read -r -p "$(echo -e "${YELLOW}Provider name (e.g. anthropic): ${RESET}")" CLOUD_PROVIDER
-    while [ -z "${CLOUD_PROVIDER}" ]; do
-      echo -e "${RED}  Provider name cannot be empty.${RESET}"
+    while ! _dm_is_azure_name "${CLOUD_PROVIDER}" && ! _dm_valid_provider_id "${CLOUD_PROVIDER}"; do
+      if [ -z "${CLOUD_PROVIDER}" ]; then
+        echo -e "${RED}  Provider name cannot be empty.${RESET}"
+      else
+        echo -e "${RED}  Invalid provider name '${CLOUD_PROVIDER}': use the provider id (anthropic, openai, openrouter...).${RESET}"
+      fi
       read -r -p "$(echo -e "${YELLOW}Provider name: ${RESET}")" CLOUD_PROVIDER
     done
     if _dm_is_azure_name "${CLOUD_PROVIDER}"; then
