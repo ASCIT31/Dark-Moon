@@ -711,10 +711,14 @@ Model name    (e.g. claude-opus-4-7): claude-opus-4-7
 API key: ****
 ```
 
+The provider name is the opencode provider id (`anthropic`, `openai`, `openrouter`, `mistral`...), not a display
+name: the model is built as `<provider>/<model>`. A name outside `^[A-Za-z0-9._-]+$` (« Mistral AI », for example) is
+refused and asked again; a name containing « azure » or « foundry » continues with option `[4]`.
+
 **Local model example (llama.cpp):**
 
 ```
-Your choice [1/2/3]: 2
+Your choice [1/2/3/4]: 2
 Local engine [1/2/3]: 2
 Base URL [http://localhost:8080/v1]: http://localhost:8001/v1
 Model name (e.g. glm-4.6:32b): Qwen2.5-Coder-32B-Instruct-Q4_K_M.gguf
@@ -725,7 +729,7 @@ Model name (e.g. glm-4.6:32b): Qwen2.5-Coder-32B-Instruct-Q4_K_M.gguf
 Use this when you host a model behind an endpoint that speaks the **Anthropic Messages API** (`/v1/messages`) at a custom URL — e.g. an internal Claude gateway or proxy. This differs from option `[2]`, which targets **OpenAI-compatible** endpoints (`/v1/chat/completions`).
 
 ```
-Your choice [1/2/3]: 3
+Your choice [1/2/3/4]: 3
 Base URL (e.g. https://llm.corp.tld/my-model/v1): https://llm.corp.tld/my-model/v1
 Model name (e.g. claude-opus-4-6): claude-opus-4-6
 API key (optional — leave empty if none): ****
@@ -1351,7 +1355,7 @@ Any flag after the URL switches to Bug Bounty mode automatically.
 
 | Flag | Description | Example |
 |------|-------------|---------|
-| `PROGRAM="name"` | Program name (report header) | `PROGRAM="Acme BB 2026"` |
+| `PROGRAM="name"` | Program name (report header; also the name of a new project, see [IV.8](#iv8-findings-reports-and-security-logging)) | `PROGRAM="Acme BB 2026"` |
 | `TARGETS=a,b,...` | Additional in-scope assets | `TARGETS=*.acme.com,API:https://api.acme.com` |
 | `OUT=a,b,...` | Out-of-scope (instruction to the agents, see below) | `OUT=payments.acme.com,10.0.0.0/8` |
 | `EXCLUDE=a,b,...` | Attacks to skip (free-text, LLM interprets) | `EXCLUDE=dom-xss,clickjacking,CWE-352` |
@@ -2309,6 +2313,23 @@ The Community MCP server exposes exactly **13** tools (`@mcp.tool` in `mcp/src/s
 - **Findings** are pushed by the agents with their evidence (commands, requests, responses, logs). Their status is
   one of `exploited`, `confirmed`, `unconfirmed`; any other word from an agent is stored as `unconfirmed`, with the
   agent's word kept apart. The status is **agent-asserted, not machine-verified**.
+- **Severity** is stored as one of `critical`, `high`, `medium`, `low`, `info`. A severity in the agent's own words
+  (« Critical (CVSS 9.2) », « critique », or empty with a CVSS score of 9.2) is mapped to a level: a known word (English,
+  French, German), else the first level named in the text, else the CVSS v3.1 band of the score; the agent's word is
+  kept in `severity_reported`. A label that matches nothing, with no usable score (a score of 0 rates nothing), is
+  stored as written and stays unrated. When the MCP server starts, findings stored by earlier versions with an
+  unrecognised severity get the same rule and their campaign counts are recomputed.
+- **Targets**: a new campaign joins a stored target by site identity: case, scheme, user info, path, query, ports 80
+  and 443, a trailing dot and a leading `www.` are ignored (`http://shop.example.com/` and `www.shop.example.com` are
+  one site). A host that is a subdomain of a stored target joins that target and does not rename it. An IP joins two
+  targets only when it is a real address and one side has no host name; a text sent as the IP (« unresolved »,
+  « N/A ») never joins two sites.
+- **Project names**: the orchestrator names a new project with the `PROGRAM` value when one is given; a name of 22
+  characters at most is kept as written, in any script. The generic default (« Darkmoon Assessment »), an
+  identifier-like code that names nothing of the site (« X7Q2M9KD4P ») or a longer name gives « Assessment <site> »
+  (or the site alone when that is too long). An existing project is never renamed by a later campaign; when the MCP
+  server starts, projects created by a campaign and named with such a code are renamed the same way, the old name kept
+  in `name_reported`.
 - **Finalisation** freezes a campaign: a later finalisation never changes its terminal status or its measured
   duration, and an aborted or stopped campaign never becomes completed. A digest of the coverage signals is stored at
   the first close; a mismatch later makes the campaign « Not rated ».
