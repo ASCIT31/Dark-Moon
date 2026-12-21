@@ -689,7 +689,7 @@ LLM provider configuration is no longer done in `docker-compose.yml`. It is now 
 
 ### II.3.a Interactive configuration via install.sh
 
-On first run (or with `--init`), `install.sh` prompts you to choose between a **cloud provider**, a **local model**, or an **on-prem Anthropic-compatible endpoint**:
+On first run (or with `--init`), `install.sh` prompts you to choose between a **cloud provider**, a **local model**, an **on-prem Anthropic-compatible endpoint** or **Azure AI Foundry / Azure OpenAI**:
 
 ```bash
 ./install.sh           # skip form if .opencode.env already configured
@@ -703,8 +703,9 @@ On first run (or with `--init`), `install.sh` prompts you to choose between a **
 [1] Cloud provider                (Anthropic, OpenRouter, OpenAI, etc.)
 [2] Local model                   (Ollama, llama.cpp / llama-server)
 [3] On-prem Anthropic-compatible  (custom ANTHROPIC_BASE_URL)
+[4] Azure AI Foundry / Azure OpenAI  (Kimi, GPT, DeepSeek, Grok... deployed in your Azure resource)
 
-Your choice [1/2/3]: 1
+Your choice [1/2/3/4]: 1
 Provider name (e.g. anthropic): anthropic
 Model name    (e.g. claude-opus-4-7): claude-opus-4-7
 API key: ****
@@ -728,6 +729,19 @@ Your choice [1/2/3]: 3
 Base URL (e.g. https://llm.corp.tld/my-model/v1): https://llm.corp.tld/my-model/v1
 Model name (e.g. claude-opus-4-6): claude-opus-4-6
 API key (optional — leave empty if none): ****
+```
+
+**Azure AI Foundry / Azure OpenAI example:** paste the endpoint as the Azure portal shows it (the project endpoint
+`https://<resource>.services.ai.azure.com/api/projects/<project>`, `*.openai.azure.com` or `*.cognitiveservices.azure.com`)
+or the bare resource name, then the **deployment** name (Models + endpoints; it can differ from the model name). A
+provider name such as « Azure AI Foundry » typed in option `[1]` continues here. Requests go to
+`https://<resource>.openai.azure.com/openai/v1/...`: allow that host in an outbound firewall.
+
+```
+Your choice [1/2/3/4]: 4
+Endpoint or resource name: https://my-resource.services.ai.azure.com/api/projects/my-project
+Deployment name (e.g. Kimi-K2-Thinking, gpt-5): Kimi-K2-Thinking
+API key (Keys and Endpoint, KEY 1): ****
 ```
 
 > [!NOTE]
