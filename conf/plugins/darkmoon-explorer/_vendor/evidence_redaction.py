@@ -307,6 +307,31 @@ _LETTER_PATH = re.compile(r"(?:/[A-Za-z_~-]+(?:\.[A-Za-z]+)?){2,}/?")
 _MEMBER_PATH = re.compile(r"\.?[a-z_$][a-z_$]*(?:\.[a-z_$][a-z_$]*)*")
 
 
+# Darkmoon's own vocabulary: the words every finding, report and count carries in its controlled fields (severity,
+# status, proof class, lifecycle). Such a word is never hunted elsewhere as a « known secret », even when a tool output
+# put it in a password slot (« password: critical », {"cookies": [{…, "severity": "critical"}]}). Once in the index,
+# « critical » was masked in every finding the API served: the dashboard then read « Unrated » for each critical
+# finding (and only those: « high », « medium », « low » are too short to be indexed). Inside its slot the value is
+# still masked by the slot rule; it only stops being masked everywhere else. Compared in lower case.
+PLATFORM_VOCABULARY = frozenset({
+    # severities (api/severity_norm.py LEVELS and its aliases)
+    "critical", "high", "medium", "low", "info", "informational", "information", "informative", "none", "unrated",
+    "unknown", "moderate", "critique", "élevé", "élevée", "eleve", "elevee", "moyenne", "faible", "informatif",
+    "kritisch", "niedrig",
+    # statuses and exclusions (api/exec_core/identity.py)
+    "exploited", "confirmed", "unconfirmed", "remediated", "resolved", "closed", "fixed", "quarantined",
+    "false_positive", "false-positive", "accepted", "risk_accepted", "mitigated", "open",
+    # proof classes and lifecycle (DISPLAY-FIELDS.md)
+    "observed_in_artefact", "identified_live", "confirmed_lab", "consequence_demonstrated",
+    "not_found_in_last_campaign",
+})
+
+
+def platform_word(v: str) -> bool:
+    """True for a word of Darkmoon's own vocabulary (never a known secret)."""
+    return str(v).strip().strip("\"'").lower() in PLATFORM_VOCABULARY
+
+
 def not_a_secret_value(v: str) -> bool:
     """A slot value that is never hunted elsewhere (placeholder, shell expansion, letters-only path, member path)."""
     return bool(_PLACEHOLDER_SHAPE.fullmatch(v.strip("[](){}<>\"'`*_")) or _SHELL_EXPANSION.match(v)
@@ -319,7 +344,7 @@ def _knownable(v: str, password: bool = False) -> bool:
     well-known name. A plain word or an identifier would mask ordinary prose everywhere."""
     if not (6 <= len(v) <= 4096) or "«redacted:" in v or any(ch.isspace() for ch in v):
         return False
-    if v.lower() in _NOT_KNOWN or not_a_secret_value(v):
+    if v.lower() in _NOT_KNOWN or platform_word(v) or not_a_secret_value(v):
         return False
     if password:
         # a value found in a PASSWORD slot (password=, user:pass@, -u u:p) is a secret even when it is a
@@ -830,12 +855,20 @@ def _store_files():
     return out
 
 
+_SEALED_CLEAN: Dict[str, Any] = {"src": None, "values": frozenset()}
+
+
 def _sealed_known() -> Tuple[frozenset, Any]:
     """The sealed index of values learned from RAW sources (``api.known_index``) and its file signature."""
     try:
         from api import known_index
         vals = known_index.load()
-        return vals, known_index._sig(known_index.path())
+        sig = known_index._sig(known_index.path())
+        # an index sealed by an earlier version may hold a platform word (« critical »): never applied, so the
+        # findings already stored read their severity again without a new scan (filtered once per file version)
+        if _SEALED_CLEAN.get("src") is not vals:
+            _SEALED_CLEAN.update(src=vals, values=frozenset(v for v in vals if not platform_word(v)))
+        return _SEALED_CLEAN["values"], sig
     except Exception:  # pragma: no cover - never break a reader
         return frozenset(), None
 
