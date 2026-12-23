@@ -45,5 +45,5 @@ MANIFEST = {
     "score.py": "c1f784c00919f791110f6f3eff6726b80a703b2d2fcf73de2f274269d3354869",
     "static_text.py": "520a0d1bc0b1203f0d2c4c5aa76f9dded6c4b8af80018ae6b78855270cd2b5c2",
     "stats.py": "42af8a28a0f30946551d2fac6cbfb20901071155376df2ddea5c207671b03c12",
-    "taxonomy.py": "2baaf18844ac9eb1a30144f11b79344d746cd2b43f71454f827e8af45e9ceac9",
+    "taxonomy.py": "8738153975eba11a4adb635d47ecda9f53c51beb92629410919a9e9b5096cbbc",
 }
