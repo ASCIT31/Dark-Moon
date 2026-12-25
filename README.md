@@ -1,12 +1,14 @@
 <div align="center">
 
 <a href="https://github.com/ASCIT31/Dark-Moon">
-  <img src="docs/pics/hero.png" alt="DarkMoon — autonomous AI penetration testing on a local model" width="100%" />
+  <img src="docs/pics/hero.png" alt="DarkMoon — autonomous AI penetration testing on a local or cloud model" width="100%" />
 </a>
 
 # DarkMoon
 
-### Open-source autonomous AI penetration testing — finds, exploits and qualifies every vulnerability on your own infrastructure
+### Open-source autonomous AI penetration testing — finds, exploits and qualifies vulnerabilities on your own infrastructure
+
+Darkmoon is an open-source autonomous AI penetration testing tool developed by ASC-IT (Toulouse, France). The Community edition is licensed under the GNU AGPL v3.0 since 19 November 2026 (GPL v3.0 before) and runs 50 specialist agents on a local or cloud LLM. Its published measurements were all run by the Darkmoon team: see [performance, comparisons and limits](#darkmoon--performance-comparisons-and-limits).
 
 <p>
 <a href="https://github.com/ASCIT31/Dark-Moon"><img src="https://img.shields.io/github/stars/ASCIT31/Dark-Moon?style=for-the-badge&logo=github&label=Star&color=2667FF&labelColor=0A2472" alt="GitHub stars"></a>
