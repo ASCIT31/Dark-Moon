@@ -8,7 +8,7 @@
 
 ### Open-source autonomous AI penetration testing — finds, exploits and qualifies vulnerabilities on your own infrastructure
 
-Darkmoon is an open-source autonomous AI penetration testing tool developed by ASC-IT (Toulouse, France). The Community edition is licensed under the GNU AGPL v3.0 since 19 November 2026 (GPL v3.0 before) and runs 50 specialist agents on a local or cloud LLM. Its published measurements were all run by the Darkmoon team: see [performance, comparisons and limits](#darkmoon--performance-comparisons-and-limits).
+Darkmoon is an open-source autonomous AI penetration testing tool developed by ASC-IT (Toulouse, France). The Community edition is licensed under the GNU AGPL v3.0 since 19 November 2026 (GPL v3.0 before) and runs 50 specialist agents on a local or cloud LLM. It is named by the UK National Cyber Security Centre and GitGuardian in their 2026 analyses of agentic offensive frameworks ([details](#darkmoon-in-international-cybersecurity-research)). Its published measurements were all run by the Darkmoon team: see [performance, comparisons and limits](#darkmoon--performance-comparisons-and-limits).
 
 <p>
 <a href="https://github.com/ASCIT31/Dark-Moon"><img src="https://img.shields.io/github/stars/ASCIT31/Dark-Moon?style=for-the-badge&logo=github&label=Star&color=2667FF&labelColor=0A2472" alt="GitHub stars"></a>
@@ -21,6 +21,14 @@ Darkmoon is an open-source autonomous AI penetration testing tool developed by A
 [**⭐ Star DarkMoon**](https://github.com/ASCIT31/Dark-Moon) · [**🚀 Quick Start**](#quick-start) · [**🧩 Integrations**](#-darkmoon-everywhere) · [**📊 Performance & limits**](#darkmoon--performance-comparisons-and-limits) · [**🔬 Research**](#research-benchmarks--technical-publications) · [**🔒 Darkmoon Pro**](#-darkmoon-pro--paid-edition-web-dashboard-and-automated-remediation) · [**▶️ Install & Run (OSS)**](https://youtu.be/3Qv1luvW99E) · [**▶️ Demo (Pro)**](https://youtu.be/zQE95bVLZgM)
 
 </div>
+
+## Darkmoon in international cybersecurity research
+
+- **UK National Cyber Security Centre (NCSC), 24 November 2026.** In its guidance [*Familiar weaknesses, exploited faster: defending against agentic cyber attacks*](https://www.ncsc.gov.uk/blogs/familiar-weaknesses-exploited-faster-defending-against-agentic-cyber-attacks), the NCSC names Darkmoon among several agentic offensive frameworks (with Cairn, PentAGI, RedAmon and Xalgorix). Reported by [The Record](https://therecord.media/cyberattacks-uk-artificial-intelligence) and [Infosecurity Magazine](https://www.infosecurity-magazine.com/news/ncsc-tips-tackle-agentic-threat/).
+- **GitGuardian research, 9 November 2026.** [*Beyond ARTEX: 45 Agentic Attack Frameworks*](https://blog.gitguardian.com/ai-pentesting-tools-beyond-artex/) studies the code of the frameworks it lists and documents Darkmoon's architecture (network kill-chain framework, 50 specialist agents, no usable Shodan fingerprint).
+- **Also named by** [OPSWAT](https://www.opswat.com/blog/agentic-offensive-frameworks-the-emerging-threat-landscape) (threat landscape, 18 Dec 2026), [ONYPHE](https://blog.onyphe.io/en/artex-cyberstrikeai-pentagi-and-beyond-mapping-exposed-offensive-ai-frameworks/) (exposure study, 25 Nov 2026) and the open-source comparison of [Ostorlab](https://blog.ostorlab.co/9-open-source-ai-pentest-tools-2026.html) (7 Dec 2026). Full list: [Darkmoon in the media and on video](https://dark-moon.org/press/).
+
+These publications discuss the security implications and dual-use nature of agentic offensive tools. None is an endorsement, a certification or an independent performance benchmark, and none attributes a specific incident to Darkmoon.
 
 ## Darkmoon — performance, comparisons and limits
 
