@@ -1432,10 +1432,19 @@ class CommandGateway:
         if isinstance(value, tuple):
             return tuple(self.sanitize_result(item, vault) for item in value)
         if isinstance(value, dict):
-            return {
-                self.sanitize_result(key, vault): self.sanitize_result(item, vault)
-                for key, item in value.items()
-            }
+            out = {}
+            for key, item in value.items():
+                if isinstance(key, str) and isinstance(item, str) and item:
+                    # A credential held as a mapping value ({"password": "..."}) has no
+                    # "key=value" context of its own, so the credential pass would miss it:
+                    # give it that context, then keep only the sanitized value.
+                    probe = self.sanitize_output(f"{key}={item}", vault)
+                    head = self.sanitize_output(key, vault) + "="
+                    item_out = probe[len(head):] if probe.startswith(head) else self.sanitize_output(item, vault)
+                else:
+                    item_out = self.sanitize_result(item, vault)
+                out[self.sanitize_result(key, vault)] = item_out
+            return out
         return value
 
     # ------------------------------------------------------------------ output
