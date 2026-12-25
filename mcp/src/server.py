@@ -11,6 +11,9 @@ Architecture:
 
 import logging
 import os
+import sys
+
+from src.mcp_bind_guard import remote_bind_refusal
 import re
 import threading
 import uuid
@@ -1376,6 +1379,10 @@ def main():
     transport = os.getenv("DARKMOON_MCP_TRANSPORT", "stdio").strip().lower()
     if transport in ("http", "streamable-http", "sse"):
         host = os.getenv("DARKMOON_MCP_HOST", "127.0.0.1")
+        refusal = remote_bind_refusal(host, os.environ)
+        if refusal:
+            print(refusal, file=sys.stderr)
+            raise SystemExit(2)
         port = int(os.getenv("DARKMOON_MCP_PORT", "8181"))
         path = os.getenv("DARKMOON_MCP_PATH", "/mcp")
         print(f"Transport: {transport} on http://{host}:{port}{path}")
