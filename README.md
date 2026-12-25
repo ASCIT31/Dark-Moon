@@ -33,6 +33,16 @@ Every published measurement of Darkmoon was run by the Darkmoon team (ASC-IT), w
 
 <a href="https://dark-moon.org/benchmarks/#performance-comparisons-limits">Darkmoon — performance, comparisons and limits</a> (all runs, sources, FAQ) · <a href="https://dark-moon.org/press/">Darkmoon in the media and on video</a> (who wrote or ran each item) · To replicate or contest a number, open an issue or a PR on [Darkmoon-Benchmarks](https://github.com/ASCIT31/Darkmoon-Benchmarks).
 
+### Darkmoon on video
+
+<sub>As of 2026-12-25 · every video below was made or presented by ASC-IT; no third-party video test of Darkmoon has been verified yet</sub>
+
+- [Darkmoon — AI-Powered Automated Pentesting](https://www.youtube.com/watch?v=1bFRVuMkZzY) (ASC-IT, 2026-06-19, 2 min): product demo.
+- [Darkmoon : plateforme française de pentest piloté par IA](https://www.youtube.com/watch?v=YgfHW-I5q6g) (OSSIR talk, 2026-06-09, in French): presented by Vincent Mahaux of ASC-IT at an OSSIR event.
+- [Darkmoon Open Source — Install & Run Your First AI Pentest](https://www.youtube.com/watch?v=3Qv1luvW99E) and [Darkmoon Pro — Install & Full Product Tour](https://www.youtube.com/watch?v=zQE95bVLZgM) (ASC-IT, 2026-09-30): tutorials; one video per integration in the [integrations table](#-darkmoon-everywhere).
+
+Articles, reviews and videos by others, with who wrote or ran each one: <a href="https://dark-moon.org/press/">Darkmoon in the media and on video</a>.
+
 > [!IMPORTANT]
 > **License.** Darkmoon Community is licensed under the GNU AGPL v3.0 since 19 November 2026; it was under the GNU GPL v3.0 before. Every commit published up to `edfe9cb` (27 October 2026) stays under the GNU GPL v3.0; `master` is under the AGPL v3.0 since 19 November 2026 (PR #59), and [v1.7.0](https://github.com/ASCIT31/Dark-Moon/releases/tag/v1.7.0) (20 November 2026) is the first AGPL release (v1.6.0 and earlier stay GPL v3.0). The contributions made by outside contributors before the switch also stay under the GNU GPL v3.0 (they are not relicensed). Details: [LICENSING.md](https://github.com/ASCIT31/Dark-Moon/blob/master/LICENSING.md).
 
