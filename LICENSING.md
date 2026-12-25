@@ -1,6 +1,6 @@
 # Licensing
 
-> **Draft under legal review.** This page and the [CLA](CLA.md) are drafts being reviewed by counsel; the wording may change before the first AGPL-3.0 release. The [LICENSE](LICENSE) text itself is the official GNU AGPL v3.0.
+> **Draft under legal review.** This page and the [CLA](CLA.md) are drafts being reviewed by counsel; they were still under review when the first AGPL-3.0 release, [v1.7.0](https://github.com/ASCIT31/Dark-Moon/releases/tag/v1.7.0), was published on 20 November 2026, and their wording may still change (status as of 25 December 2026). The [LICENSE](LICENSE) text itself is the official GNU AGPL v3.0.
 
 ## Darkmoon Community: AGPL-3.0
 
