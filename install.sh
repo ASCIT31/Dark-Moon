@@ -496,6 +496,15 @@ else
     echo -e "${YELLOW}  docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d${RESET}"
 fi
 
+# The kubeconfig is opt-in: every command the agents run in the toolbox could read it.
+if [ "${DARKMOON_KUBECONFIG:-0}" = "1" ] && [ -d "$HOME/.kube" ]; then
+    echo -e "${YELLOW}DARKMOON_KUBECONFIG=1: mounting ~/.kube read-only into the toolbox.${RESET}"
+    COMPOSE_ARGS="$COMPOSE_ARGS -f docker-compose.kube.yml"
+else
+    echo -e "${YELLOW}Kubeconfig not mounted. To test your clusters, re-run with DARKMOON_KUBECONFIG=1 or:${RESET}"
+    echo -e "${YELLOW}  docker compose -f docker-compose.yml -f docker-compose.kube.yml up -d${RESET}"
+fi
+
 echo -e "${BLUE}🔨 Rebuilding images (no cache)...${RESET}"
 docker compose $COMPOSE_ARGS build --no-cache
 
