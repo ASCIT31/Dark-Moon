@@ -46,11 +46,23 @@ Every published measurement of Darkmoon was run by the Darkmoon team (ASC-IT), w
 
 ### Darkmoon on video
 
-<sub>As of 2026-12-25 · every video below was made or presented by ASC-IT; no third-party video test of Darkmoon has been verified yet</sub>
+<sub>As of 2026-12-25 · official videos first, then videos by independent creators; none of the third-party videos below has been verified to show its author running Darkmoon</sub>
+
+**Official (ASC-IT)**
+
 
 - [Darkmoon — AI-Powered Automated Pentesting](https://www.youtube.com/watch?v=1bFRVuMkZzY) (ASC-IT, 2026-06-19, 2 min): product demo.
 - [Darkmoon : plateforme française de pentest piloté par IA](https://www.youtube.com/watch?v=YgfHW-I5q6g) (OSSIR talk, 2026-06-09, in French): presented by Vincent Mahaux of ASC-IT at an OSSIR event.
 - [Darkmoon Open Source — Install & Run Your First AI Pentest](https://www.youtube.com/watch?v=3Qv1luvW99E) and [Darkmoon Pro — Install & Full Product Tour](https://www.youtube.com/watch?v=zQE95bVLZgM) (ASC-IT, 2026-09-30): tutorials; one video per integration in the [integrations table](#-darkmoon-everywhere).
+
+**By independent creators**
+
+- [Darkmoon, a Privacy-aware AI Pentest Assistent](https://www.youtube.com/watch?v=Fbti7e8WBS4) (Jarno Baselier, 2026-09-04, 29 min): deep dive into the agent architecture, MCP tool execution and handling of sensitive data.
+- [This AI Finds Every Vulnerability Automatically](https://www.youtube.com/watch?v=YnKzAKUtwTY) (PCPL ALEX, 2026-06-24, 14 min): overview of the web, cloud, AD and Kubernetes coverage (title is the creator's).
+- [This Free AI Hacker Hacks Websites on Its Own (Dark-Moon)](https://www.youtube.com/watch?v=PeEjoTLF1Hk) (Bot2Root, 2026-12-11, 6 min): explainer; the author states he did not run it himself.
+- [DarkMoon: The Autonomous AI Pentester With 50 Specialist Agents](https://www.youtube.com/watch?v=VEq3V9wXhNI) (Web | Coding | Security, 2026-09-21, 6 min): architecture, requirements, install and first scan.
+- [Security Daily (2026-12-11)](https://www.youtube.com/watch?v=o7LV38cjzL8&t=3517s) (Network Technician, news roundup, Darkmoon from 58:37).
+- Shorter overviews: [CrustedMask](https://www.youtube.com/watch?v=PFKpvOVqAD4) (also [in Hindi](https://www.youtube.com/watch?v=7vwjX6Gvvaw)), [TermuxHub](https://www.youtube.com/watch?v=zbtJm9GggD8) (Arabic), [Juxhin Radhima](https://www.youtube.com/watch?v=W7zi5HNaoVc), [Cyber With Vishal](https://www.youtube.com/watch?v=tAO5feFtGlM), [Synnefo Academy](https://www.youtube.com/watch?v=_jxC4FV6A5Y).
 
 Articles, reviews and videos by others, with who wrote or ran each one: <a href="https://dark-moon.org/press/">Darkmoon in the media and on video</a>.
 
