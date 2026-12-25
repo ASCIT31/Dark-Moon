@@ -12,7 +12,7 @@
 <a href="https://github.com/ASCIT31/Dark-Moon"><img src="https://img.shields.io/github/stars/ASCIT31/Dark-Moon?style=for-the-badge&logo=github&label=Star&color=2667FF&labelColor=0A2472" alt="GitHub stars"></a>
 <a href="https://github.com/ASCIT31/Dark-Moon/releases"><img src="https://img.shields.io/github/v/release/ASCIT31/Dark-Moon?style=for-the-badge&label=Release&color=2667FF&labelColor=0A2472" alt="Latest release"></a>
 <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPLv3-2667FF?style=for-the-badge&labelColor=0A2472" alt="License AGPLv3"></a>
-<a href="#quick-start"><img src="https://img.shields.io/badge/Runs%20on-Local%20LLM-87BFFF?style=for-the-badge&labelColor=0A2472" alt="Made with local LLM"></a>
+<a href="#quick-start"><img src="https://img.shields.io/badge/Runs%20on-Local%20or%20cloud%20LLM-87BFFF?style=for-the-badge&labelColor=0A2472" alt="Runs on a local or cloud LLM"></a>
 <a href="https://github.com/ASCIT31/Dark-Moon"><img src="https://img.shields.io/badge/Autonomous%20AI-Pentesting-DCEAF4?style=for-the-badge&labelColor=0A2472" alt="Autonomous AI pentesting"></a>
 </p>
 
@@ -28,12 +28,13 @@ Every published measurement of Darkmoon was run by the Darkmoon team (ASC-IT), w
 
 - **Comparative study (Jul–Oct 2026):** 21 runs of 16 tool × model configurations on OWASP Juice Shop, **1 run with Darkmoon** (C01, CLI @`130f6de`, `claude-sonnet-4-6`): 16 challenges solved, 43 difficulty points (10.9 % of the catalogue), close to the best other run (42, C12); the two are not directly comparable (the Darkmoon run started with 7 challenges already solved), and earlier runs, including Darkmoon-named configurations, were deleted before the backup. The score counts solved challenges weighted by difficulty; it does not measure false positives, and 1–2 runs per configuration support no ranking. [Study and data](https://github.com/ASCIT31/Darkmoon-Benchmarks/tree/main/studies/llm-pentest-juice-shop-2026) · [Limitations](https://github.com/ASCIT31/Darkmoon-Benchmarks/blob/main/studies/llm-pentest-juice-shop-2026/methodology/limitations.md)
 - **Lab runs:** 17 Darkmoon runs on public labs (web, cloud, infrastructure, IoT), 318 findings as reported, 120 recorded as exploited. The 2026-04-26 Juice Shop run (Claude Opus 4.6 cloud, declared), the largest of 11 recorded Juice Shop runs (5 to 57 findings): 57 raw findings, 24 exploited and 33 confirmed, not de-duplicated, not independently reproduced. [Run record](https://github.com/ASCIT31/Darkmoon-Benchmarks/blob/main/runs/juice-shop-2026-04-26.md#update-2026-11-22)
+- **Changed since the launch coverage (May–June 2026):** Darkmoon Community now has **50 specialist agents** (18 at launch) and is licensed under the **GNU AGPL v3.0** since 19 November 2026 (first AGPL release: v1.7.0; v1.6.0 and earlier stay GPL v3.0). Agent counts, licence and GitHub star counts quoted in launch articles are historical.
 - **Independent evaluations:** none known as of 2026-12-25. [OpenNHP's write-up](https://opennhp.org/blog/darkmoon-autonomous-ai-attacker-validates-opennhp/) (2026-08-02) reports a test the Darkmoon team ran.
 
 <a href="https://dark-moon.org/benchmarks/#performance-comparisons-limits">Darkmoon — performance, comparisons and limits</a> (all runs, sources, FAQ) · <a href="https://dark-moon.org/press/">Darkmoon in the media and on video</a> (who wrote or ran each item) · To replicate or contest a number, open an issue or a PR on [Darkmoon-Benchmarks](https://github.com/ASCIT31/Darkmoon-Benchmarks).
 
 > [!IMPORTANT]
-> **License change.** Darkmoon Community is moving from the GNU GPL v3.0 to the GNU AGPL v3.0. Every commit published up to `edfe9cb` (27 October 2026) stays under the GNU GPL v3.0; `master` is under the AGPL v3.0 since 19 November 2026 (PR #59), and [v1.7.0](https://github.com/ASCIT31/Dark-Moon/releases/tag/v1.7.0) (20 November 2026) is the first AGPL release (v1.6.0 and earlier stay GPL v3.0). The contributions made by outside contributors before the switch also stay under the GNU GPL v3.0 (they are not relicensed). Details: [LICENSING.md](https://github.com/ASCIT31/Dark-Moon/blob/master/LICENSING.md).
+> **License.** Darkmoon Community is licensed under the GNU AGPL v3.0 since 19 November 2026; it was under the GNU GPL v3.0 before. Every commit published up to `edfe9cb` (27 October 2026) stays under the GNU GPL v3.0; `master` is under the AGPL v3.0 since 19 November 2026 (PR #59), and [v1.7.0](https://github.com/ASCIT31/Dark-Moon/releases/tag/v1.7.0) (20 November 2026) is the first AGPL release (v1.6.0 and earlier stay GPL v3.0). The contributions made by outside contributors before the switch also stay under the GNU GPL v3.0 (they are not relicensed). Details: [LICENSING.md](https://github.com/ASCIT31/Dark-Moon/blob/master/LICENSING.md).
 
 **DarkMoon is autonomous AI penetration testing for your own infrastructure.** Point it at an authorized target and it runs the whole assessment on its own, then documents every finding with the exact command and raw output.
 
@@ -346,7 +347,7 @@ curl -fsSL https://portal.dark-moon.org/deploy | bash -s -- aws --license <KEY> 
 
 ## What is DarkMoon?
 
-DarkMoon is an **open-source AI penetration testing** platform. Point it at a target you are authorized to test, and it runs the whole assessment on its own: it reasons, plans, and dispatches **50 specialist agents** that execute real offensive operations through a controlled MCP layer, then reports every vulnerability with the exact command, the raw output and the proof behind it.
+DarkMoon is an **open-source AI penetration testing** platform. Point it at a target you are authorized to test, and it runs the whole assessment on its own: it reasons, plans, and dispatches **50 specialist agents** that execute real offensive operations through a controlled MCP layer, then reports every finding with the exact command and the raw output behind it.
 
 It does not replace the pentester. It clears the repetitive part of an assessment with evidence, so your experts spend their time on judgment, not toil.
 
