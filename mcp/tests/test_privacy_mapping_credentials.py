@@ -1,7 +1,8 @@
 """A credential held as a mapping value must not reach the model (structured tool output)."""
 import json
 
-from privacy import CommandGateway, PrivacyVault
+from src.privacy.gateway import CommandGateway
+from src.privacy.vault import PrivacyVault
 
 SECRET = "SyntheticSecret-4821!"  # invented test value
 
