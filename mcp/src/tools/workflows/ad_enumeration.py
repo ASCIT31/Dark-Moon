@@ -5,6 +5,7 @@ Active Directory enumeration with optional BloodHound collection.
 Uses netexec for SMB, LDAP for directory queries, and bloodhound-python for graph data.
 """
 
+import shlex
 from typing import Dict, Any, Optional
 from src.tools.workflows.base import BaseWorkflow
 
@@ -66,8 +67,7 @@ class ADEnumerationWorkflow(BaseWorkflow):
             bloodhound_timeout = 0
 
         # Sanitize dc_ip for workspace
-        safe_dc_ip = dc_ip.replace("'", "").replace(";", "").replace("&", "")
-        workspace_dir = f"/opt/darkmoon/out/ad_enum_{safe_dc_ip.replace('.', '_')}"
+        workspace_dir = self.workspace_dir("ad_enum", dc_ip)
 
         # ========================================
         # STEP 0: Create workspace
@@ -82,18 +82,20 @@ class ADEnumerationWorkflow(BaseWorkflow):
         # ========================================
         # STEP 1: NetExec SMB enumeration
         # ========================================
-        # Escape credentials for shell safety
+        # Quote all operator-controlled values as individual shell arguments.
         if has_credentials:
-            escaped_username = username.replace("'", "'\\''")
-            escaped_password = password.replace("'", "'\\''")
-            smb_command = f"netexec smb {dc_ip} -u '{escaped_username}' -p '{escaped_password}' --shares --users --groups"
+            smb_command = (
+                f"netexec smb {shlex.quote(dc_ip)} "
+                f"-u {shlex.quote(username)} -p {shlex.quote(password)} "
+                "--shares --users --groups"
+            )
         else:
-            smb_command = f"netexec smb {dc_ip} --shares --users"
+            smb_command = f"netexec smb {shlex.quote(dc_ip)} --shares --users"
 
         smb_output_file = f"{workspace_dir}/netexec_output.txt"
         success, findings, output = self.execute_step(
             step_name=f"NetExec SMB enumeration ({'authenticated' if has_credentials else 'anonymous'})",
-            command=f"{smb_command} > {smb_output_file} 2>&1 && cat {smb_output_file}",
+            command=f"{smb_command} > {shlex.quote(smb_output_file)} 2>&1 && cat {shlex.quote(smb_output_file)}",
             timeout=smb_timeout,
             parse_json=False,
         )
@@ -139,7 +141,7 @@ class ADEnumerationWorkflow(BaseWorkflow):
         ldap_output_file = f"{workspace_dir}/ldap_output.txt"
         success, findings, output = self.execute_step(
             step_name=f"LDAP enumeration for {domain}",
-            command=f"ldapsearch -x -h {dc_ip} -b '{base_dn}' '(objectClass=*)' dn > {ldap_output_file} 2>&1 && cat {ldap_output_file}",
+            command=f"ldapsearch -x -h {shlex.quote(dc_ip)} -b {shlex.quote(base_dn)} '(objectClass=*)' dn > {shlex.quote(ldap_output_file)} 2>&1 && cat {shlex.quote(ldap_output_file)}",
             timeout=ldap_timeout,
             parse_json=False,
         )
@@ -162,11 +164,14 @@ class ADEnumerationWorkflow(BaseWorkflow):
         # ========================================
         if has_credentials and collect_bloodhound:
             bloodhound_output = f"{workspace_dir}/bloodhound_data.zip"
-            # Escape credentials (already done above)
-            escaped_domain = domain.replace("'", "'\\''")
             success, findings, output = self.execute_step(
-                step_name=f"BloodHound data collection",
-                command=f"cd {workspace_dir} && bloodhound-python -c All -d '{escaped_domain}' -u '{escaped_username}' -p '{escaped_password}' -dc {dc_ip} -ns {dc_ip} --zip",
+                step_name="BloodHound data collection",
+                command=(
+                    f"cd {shlex.quote(workspace_dir)} && bloodhound-python -c All "
+                    f"-d {shlex.quote(domain)} -u {shlex.quote(username)} "
+                    f"-p {shlex.quote(password)} -dc {shlex.quote(dc_ip)} "
+                    f"-ns {shlex.quote(dc_ip)} --zip"
+                ),
                 timeout=bloodhound_timeout,
                 parse_json=False,
             )

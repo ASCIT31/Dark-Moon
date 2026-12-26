@@ -6,3 +6,17 @@
 **/.pytest_cache
 **/.mypy_cache
 **/.hypothesis
+
+# Runtime state and local credentials are bind-mounted at runtime, never build inputs.
+# Excluding them prevents API keys, Kubernetes credentials, reports and custom
+# workflows from being sent to the Docker daemon as part of a build context.
+/.opencode.env
+/.opencode.env.*
+/.env
+/data/
+/darkmoon-settings/
+/reports/
+/sessions/
+/workflows/
+*.backup-*
+**/*.backup-*

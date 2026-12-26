@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,13 +41,23 @@ def run_scan(target, naabu_findings=(), httpx_findings=(), **kwargs):
     return client, result
 
 
-def targets_written(client):
-    """The host list the workflow echoes into targets.txt, unquoted again."""
-    (echo,) = [c for c in client.commands_starting("echo ") if "targets.txt" in c]
-    quoted = echo[len("echo "):echo.rindex(" > ")]
-    assert quoted.startswith("'") and quoted.endswith("'")
-    return quoted[1:-1].replace("'\\''", "'").split("\n")
+def write_file_command(client, filename):
+    """Return the printf data payload, destination path, command and parsed argv."""
+    commands = [
+        c for c in client.commands
+        if c.startswith("printf '%s\\n' ") and filename in c
+    ]
+    (command,) = commands
+    args = shlex.split(command)
+    assert args[0] == "printf"
+    assert args[1] == r"%s\n"
+    assert args[3] == ">"
+    return args[2], args[4], command, args
 
+
+def targets_written(client):
+    payload, _, _, _ = write_file_command(client, "targets.txt")
+    return payload.split("\n")
 
 def test_a_single_string_target_is_normalised_to_a_list():
     client, result = run_scan("scanme.example")
@@ -63,18 +74,19 @@ def test_a_list_of_targets_is_scanned_as_given():
     assert targets_written(client) == hosts
     assert result["summary"]["hosts_scanned"] == 4
     # naabu reads the same file the targets were written to
-    (echo,) = [c for c in client.commands_starting("echo ") if "targets.txt" in c]
+    _, targets_path, _, _ = write_file_command(client, "targets.txt")
     (naabu,) = client.commands_starting("naabu ")
-    assert naabu.startswith(f"naabu -list {echo.rpartition(' > ')[2]} ")
+    assert naabu.startswith(f"naabu -list {targets_path} ")
 
 
 def test_a_single_quote_in_a_target_is_escaped_in_the_echo_command():
     client, _ = run_scan("evil'; touch /tmp/pwned; echo '")
 
-    (echo,) = [c for c in client.commands_starting("echo ") if "targets.txt" in c]
-    assert "'\\''" in echo
-    # unquoting gives back exactly the target: the quote never ends the shell string
-    assert targets_written(client) == ["evil'; touch /tmp/pwned; echo '"]
+    payload, _, _, args = write_file_command(client, "targets.txt")
+    # The entire hostile-looking target is one printf argument, not shell syntax.
+    assert payload == "evil'; touch /tmp/pwned; echo '"
+    assert args[2] == payload
+    assert len(args) == 5
 
 
 def test_naabu_gets_the_normalised_top_ports_value():
@@ -106,7 +118,7 @@ def test_httpx_is_not_called_without_a_web_port():
     client, result = run_scan("a.example", naabu_findings=[{"host": "a.example", "port": 22}])
 
     assert client.commands_starting("httpx ") == []
-    assert not [c for c in client.commands_starting("echo ") if "httpx_input" in c]
+    assert not [c for c in client.commands if "httpx_input.txt" in c and c.startswith("printf ")]
     assert result["steps"]["http_services"] == {"success": True, "web_services_found": 0, "web_services": []}
 
 
@@ -115,8 +127,8 @@ def test_httpx_checks_every_web_port_that_was_found():
     httpx = [{"url": "https://a.example:443"}, {"url": "http://a.example:8080"}]
     client, result = run_scan("a.example", naabu_findings=naabu, httpx_findings=httpx)
 
-    (echo,) = [c for c in client.commands_starting("echo ") if "httpx_input" in c]
-    assert echo.split("'")[1].split("\n") == [
+    payload, _, _, _ = write_file_command(client, "httpx_input")
+    assert payload.split("\n") == [
         "http://a.example:80", "https://a.example:443", "http://a.example:8000",
         "http://a.example:8080", "https://a.example:8443", "http://a.example:8888",
     ]

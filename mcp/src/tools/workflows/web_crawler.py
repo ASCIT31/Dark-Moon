@@ -5,6 +5,7 @@ Fast web crawling for URL and endpoint discovery.
 Uses katana for crawling and optional waybackurls for historical URLs.
 """
 
+import shlex
 from typing import Dict, Any, List
 from src.tools.workflows.base import BaseWorkflow
 
@@ -44,6 +45,13 @@ class WebCrawlerWorkflow(BaseWorkflow):
         """
         steps = {}
 
+        if not isinstance(urls, list) or not urls:
+            return {"success": False, "error": "urls must be a non-empty list", "complete": False}
+        if any(not isinstance(url, str) or any(ch in url for ch in ("\n", "\r", "\0")) for url in urls):
+            return {"success": False, "error": "urls must be single-line strings", "complete": False}
+        if not isinstance(depth, int) or isinstance(depth, bool) or not 1 <= depth <= 10:
+            return {"success": False, "error": "depth must be an integer from 1 to 10", "complete": False}
+
         # ========================================
         # Calculate timeout distribution
         # ========================================
@@ -58,24 +66,23 @@ class WebCrawlerWorkflow(BaseWorkflow):
 
         # Create a safe workspace name from first URL
         first_url = urls[0] if urls else "unknown"
-        safe_url = first_url.replace("https://", "").replace("http://", "").replace("/", "_").replace(":", "_")
-        workspace_dir = f"/opt/darkmoon/out/web_crawler_{safe_url}"
+        workspace_dir = self.workspace_dir("web_crawler", urls)
 
         # ========================================
         # STEP 0: Create workspace
         # ========================================
         self.execute_step(
             step_name="Create workspace",
-            command=f"mkdir -p {workspace_dir}",
+            command=f"mkdir -p {shlex.quote(workspace_dir)}",
             timeout=setup_timeout,
             parse_json=False,
         )
 
-        # Write starting URLs to file (escape single quotes)
+        # Treat complete URLs as untrusted data and keep them out of shell syntax.
         urls_file = f"{workspace_dir}/start_urls.txt"
-        escaped_urls = [u.replace("'", "'\\''") for u in urls]
+        url_payload = shlex.quote("\n".join(urls))
         self.docker_client.execute_command(
-            f"echo '{chr(10).join(escaped_urls)}' > {urls_file}",
+            f"printf '%s\\n' {url_payload} > {shlex.quote(urls_file)}",
             timeout=setup_timeout
         )
 
@@ -85,7 +92,11 @@ class WebCrawlerWorkflow(BaseWorkflow):
         katana_output = f"{workspace_dir}/katana_output.json"
         success, findings, output = self.execute_step(
             step_name=f"Katana web crawling ({len(urls)} starting URLs, depth {depth})",
-            command=f"katana -list {urls_file} -d {depth} -j -eof raw,body,timestamp,date,content_length,headers -silent -o {katana_output} && cat {katana_output}",
+            command=(
+                f"katana -list {shlex.quote(urls_file)} -d {depth} -j "
+                f"-eof raw,body,timestamp,date,content_length,headers -silent "
+                f"-o {shlex.quote(katana_output)} && cat {shlex.quote(katana_output)}"
+            ),
             timeout=katana_timeout,
             parse_json=True,
         )
@@ -130,11 +141,12 @@ class WebCrawlerWorkflow(BaseWorkflow):
                 domain = urls[0].replace("https://", "").replace("http://", "").split("/")[0]
 
             wayback_output = f"{workspace_dir}/wayback_output.txt"
-            # Escape domain for shell safety
-            escaped_domain = domain.replace("'", "'\\''")
             success, findings, output = self.execute_step(
                 step_name=f"Wayback URLs for {domain}",
-                command=f"waybackurls '{escaped_domain}' > {wayback_output} && cat {wayback_output}",
+                command=(
+                    f"waybackurls {shlex.quote(domain)} > {shlex.quote(wayback_output)} "
+                    f"&& cat {shlex.quote(wayback_output)}"
+                ),
                 timeout=wayback_timeout,
                 parse_json=False,
             )

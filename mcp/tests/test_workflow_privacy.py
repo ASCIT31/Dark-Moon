@@ -188,3 +188,31 @@ def test_workflow_allows_placeholder_as_url_host():
     )
 
     assert workflow.calls == [[f"http://{REAL_IP}/admin"]]
+
+
+from src.tools.workflows.base import BaseWorkflow  # noqa: E402
+
+
+class PublicWorkflowWithBaseHelpers(BaseWorkflow):
+    def run(self):
+        return {"ok": True}
+
+
+def test_workflow_dispatch_rejects_unregistered_inherited_helpers():
+    """Only metadata-listed workflow actions may be remotely dispatched."""
+    instance = PublicWorkflowWithBaseHelpers(docker_client=None)
+    registry = WorkflowRegistry.__new__(WorkflowRegistry)
+    registry.workflows = {"public": instance}
+    registry.workflow_metadata = {
+        "public": registry._extract_metadata(
+            PublicWorkflowWithBaseHelpers, instance, "test_workflow.py"
+        )
+    }
+
+    for method, params in (
+        ("execute_step", {"step_name": "test", "command": "echo harmless"}),
+        ("_validate_command", {"command": "echo harmless"}),
+    ):
+        result = registry.run_workflow("public", method, params)
+        assert "not found" in result["error"].lower()
+        assert "run" in result["available_methods"]

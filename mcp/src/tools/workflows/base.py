@@ -1,5 +1,7 @@
+import hashlib
 import json
 import logging
+import re
 import shlex
 from typing import List, Optional, Dict, Any, Tuple
 from src.docker_client import DarkmoonDockerClient
@@ -44,6 +46,20 @@ class BaseWorkflow:
     def __init__(self, docker_client: DarkmoonDockerClient):
         self.docker_client = docker_client
         self._step_errors: List[Dict[str, Any]] = []
+
+    def workspace_dir(self, namespace: str, identity: Any) -> str:
+        """Return a stable workspace path that never embeds untrusted target text.
+
+        Target names, URLs and addresses must not be interpolated into shell paths.
+        Hashing the identity keeps workspaces distinct without carrying shell
+        metacharacters, path separators or sensitive target text into the path.
+        """
+        safe_namespace = re.sub(r"[^A-Za-z0-9_-]", "_", namespace)[:40] or "workspace"
+        identity_json = json.dumps(
+            identity, sort_keys=True, separators=(",", ":"), default=str
+        )
+        digest = hashlib.sha256(identity_json.encode("utf-8")).hexdigest()[:20]
+        return f"/opt/darkmoon/out/{safe_namespace}_{digest}"
 
     def _validate_command(self, command: str) -> Tuple[bool, Optional[str]]:
         """

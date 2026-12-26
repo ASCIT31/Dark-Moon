@@ -340,17 +340,24 @@ class WorkflowRegistry:
 
         instance = self.workflows[workflow]
 
-        if not hasattr(instance, method):
-            available_methods = list(
-                self.workflow_metadata[workflow]["methods"].keys()
-            )
+        # Only explicitly discovered workflow methods form the public API.
+        # hasattr() also exposes inherited BaseWorkflow helpers such as
+        # execute_step() and _validate_command() to remote MCP callers.
+        methods = self.workflow_metadata[workflow]["methods"]
+        if method not in methods:
             return finish({
                 "error": f"Method '{method}' not found in workflow '{workflow}'",
-                "available_methods": available_methods,
+                "available_methods": sorted(methods.keys()),
             })
 
-        workflow_method = getattr(instance, method)
-        method_metadata = self.workflow_metadata[workflow]["methods"].get(method, {})
+        workflow_method = getattr(instance, method, None)
+        if not callable(workflow_method):
+            return finish({
+                "error": f"Method '{method}' is not callable in workflow '{workflow}'",
+                "available_methods": sorted(methods.keys()),
+            })
+
+        method_metadata = methods[method]
 
         try:
             # Convert parameters to expected types

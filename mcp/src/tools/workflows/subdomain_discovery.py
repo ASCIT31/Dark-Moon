@@ -5,6 +5,7 @@ Fast subdomain enumeration with live host verification.
 Uses subfinder for passive enumeration and httpx for live host probing.
 """
 
+import shlex
 from typing import Dict, Any
 from src.tools.workflows.base import BaseWorkflow
 
@@ -40,6 +41,11 @@ class SubdomainDiscoveryWorkflow(BaseWorkflow):
         """
         steps = {}
 
+        if not isinstance(domain, str) or not domain.strip() or any(
+            ch in domain for ch in ("\n", "\r", "\0")
+        ):
+            return {"success": False, "error": "domain must be a non-empty single-line string", "complete": False}
+
         # ========================================
         # Calculate timeout distribution
         # ========================================
@@ -49,8 +55,7 @@ class SubdomainDiscoveryWorkflow(BaseWorkflow):
         httpx_timeout = remaining_timeout - subfinder_timeout  # 40% for live probing
 
         # Sanitize domain for workspace name
-        safe_domain = domain.replace("'", "").replace(";", "").replace("&", "")
-        workspace_dir = f"/opt/darkmoon/out/subdomain_discovery_{safe_domain}"
+        workspace_dir = self.workspace_dir("subdomain_discovery", domain)
 
         # ========================================
         # STEP 0: Create workspace
@@ -90,10 +95,11 @@ class SubdomainDiscoveryWorkflow(BaseWorkflow):
         live_urls = []
 
         if subdomains:
-            # Write subdomains to file for httpx (already discovered, safe)
+            # Subdomains come from external DNS/OSINT results; treat them as untrusted data.
             httpx_input = f"{workspace_dir}/httpx_input.txt"
+            subdomain_payload = shlex.quote("\n".join(subdomains))
             self.docker_client.execute_command(
-                f"echo '{chr(10).join(subdomains)}' > {httpx_input}",
+                f"printf '%s\\n' {subdomain_payload} > {shlex.quote(httpx_input)}",
                 timeout=setup_timeout
             )
 
