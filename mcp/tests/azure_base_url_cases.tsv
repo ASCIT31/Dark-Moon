@@ -1,0 +1,68 @@
+# AZURE_BASE_URL / Azure endpoint rule (tolerant), same cases as Darkmoon Pro (Bash and
+# PowerShell), read by mcp/tests/test_azure_base_url_rule.py. input<TAB>expected (empty = refused). \n in an input is a line feed, \uXXXX that character.
+# Any address the portal shows keeps its host only; refused only what could send the key elsewhere or in clear.
+https://my-kimi-resource.services.ai.azure.com/api/projects/my-kimi-resource	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/api/projects/x/	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/api/projects/a/b	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/deployments/Kimi-K2-Thinking/chat/completions?api-version=2024-10-21	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/models/chat/completions?api-version=2024-05-01-preview	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1/responses	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1/chat/completions	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1/	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/models	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1?api-version=x	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1#x	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai/v1/../../x	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/openai"x	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com/	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.services.ai.azure.com./openai	https://my-kimi-resource.services.ai.azure.com/openai/v1
+HTTPS://My-Kimi-Resource.SERVICES.AI.AZURE.COM:443/openai/	https://my-kimi-resource.services.ai.azure.com/openai/v1
+my-kimi-resource.services.ai.azure.com	https://my-kimi-resource.services.ai.azure.com/openai/v1
+my-kimi-resource.services.ai.azure.com/	https://my-kimi-resource.services.ai.azure.com/openai/v1
+MY-KIMI-RESOURCE.SERVICES.AI.AZURE.COM/api/projects/p	https://my-kimi-resource.services.ai.azure.com/openai/v1
+my-kimi-resource.cognitiveservices.azure.com:443/openai/v1/chat/completions	https://my-kimi-resource.cognitiveservices.azure.com/openai/v1
+  https://my-kimi-resource.services.ai.azure.com/openai/v1  	https://my-kimi-resource.services.ai.azure.com/openai/v1
+https://my-kimi-resource.cognitiveservices.azure.com/openai/v1	https://my-kimi-resource.cognitiveservices.azure.com/openai/v1
+https://my-kimi-resource.openai.azure.com	https://my-kimi-resource.openai.azure.com/openai/v1
+https://my-kimi-resource.openai.azure.com/openai/deployments/gpt-5/chat/completions?api-version=2025-01-01-preview	https://my-kimi-resource.openai.azure.com/openai/v1
+my-kimi-resource	https://my-kimi-resource.openai.azure.com/openai/v1
+  my-kimi-resource  	https://my-kimi-resource.openai.azure.com/openai/v1
+My-Kimi-Resource	https://my-kimi-resource.openai.azure.com/openai/v1
+http://my-kimi-resource.services.ai.azure.com/openai/v1	
+HTTP://my-kimi-resource.services.ai.azure.com	
+ftp://my-kimi-resource.services.ai.azure.com	
+//my-kimi-resource.services.ai.azure.com	
+https://my-kimi-resource.services.ai.azure.com.attacker.example/openai	
+https://my-kimi-resource.openai.azure.com.attacker.example	
+https://localhost/openai/v1	
+https://my-kimi-resource	
+my-kimi-resource/openai	
+https://attacker.example/openai/v1	
+attacker.example	
+https://169.254.169.254/openai/v1	
+https://a.b.services.ai.azure.com	
+https://services.ai.azure.com	
+https://my_kimi.services.ai.azure.com	
+https://-x.services.ai.azure.com	
+https://attacker.example#@my-kimi-resource.services.ai.azure.com	
+https://attacker.example?@my-kimi-resource.services.ai.azure.com	
+https://my-kimi-resource.services.ai.azure.com\@attacker.example	
+https://user@my-kimi-resource.services.ai.azure.com	
+user:pw@my-kimi-resource.services.ai.azure.com	
+https://my-kimi-resource.services.ai.azure.com:8443	
+my-kimi-resource.services.ai.azure.com:8443/openai/v1	
+https://my-kimi-resource.services.ai.azure.com:0443	
+https://my-kimi-resource.services.ai.azure.com/openai\nAZURE_MODEL=x	
+https://my-kimi-resource.services.ai.azure.com\n/openai	
+https://my-kimi-resource.services.ai.azure.com\u0009/openai	
+https://r\u00e9serv\u00e9.services.ai.azure.com	
+https://\u212Aey.services.ai.azure.com	
+https://my-kimi-resource.services.ai.azure.com/api/projects/\u212A	
+\u00a0https://my-kimi-resource.services.ai.azure.com	
+https://my-kimi-resource.services.ai.azure.com/openai\u0085	
+https://my-kimi-resource-.services.ai.azure.com	
+https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.services.ai.azure.com	
+https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.services.ai.azure.com	https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.services.ai.azure.com/openai/v1

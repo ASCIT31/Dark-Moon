@@ -26,6 +26,7 @@ INSTALL = (REPO / "install.sh").read_text(encoding="utf-8")
 APPLY = REPO / "conf" / "apply-settings.sh"
 PROJECT_ENDPOINT = "https://my-kimi-resource.services.ai.azure.com/api/projects/my-kimi-resource"
 KEY = "k-secret-value-never-written"
+SVC = "https://my-kimi-resource.services.ai.azure.com/openai/v1"
 
 
 def _between(text, start, end):
@@ -77,13 +78,17 @@ def test_written_env(tmp_path):
     r = helper(f"_dm_write_azure_env '{f}' '{PROJECT_ENDPOINT}' kimi '{KEY}' false", tmp_path)
     assert r.returncode == 0, r.stderr
     env = dict(l.split("=", 1) for l in f.read_text().splitlines() if l and not l.startswith("#"))
-    assert env == {"AZURE_RESOURCE_NAME": "my-kimi-resource", "AZURE_MODEL": "kimi", "AZURE_API_KEY": KEY}
+    assert env == {"AZURE_RESOURCE_NAME": "my-kimi-resource", "AZURE_MODEL": "kimi", "AZURE_API_KEY": KEY,
+                   "AZURE_BASE_URL": SVC}     # the host given (project endpoint) is the host called
     r = helper(f"_dm_write_azure_env '{f}' my-res Kimi-K2-Thinking '{KEY}' true", tmp_path)
     assert "AZURE_USE_COMPLETION_URLS=true" in f.read_text()
 
 
 @pytest.mark.parametrize("endpoint,dep,key,msg", [
-    ("https://llm.example.com/v1", "kimi", KEY, "not recognised"),
+    ("https://llm.example.com/v1", "kimi", KEY, "not accepted"),
+    ("http://my-kimi-resource.services.ai.azure.com", "kimi", KEY, "not accepted"),
+    ("https://user@my-kimi-resource.services.ai.azure.com", "kimi", KEY, "not accepted"),
+    ("https://my-kimi-resource.services.ai.azure.com:8443", "kimi", KEY, "not accepted"),
     (PROJECT_ENDPOINT, "my deployment", KEY, "Invalid deployment name"),
     (PROJECT_ENDPOINT, 'd","x":"y', KEY, "Invalid deployment name"),
     (PROJECT_ENDPOINT, "kimi", 'a"b', "API key"),
@@ -141,14 +146,14 @@ def test_azure_name_typed_as_cloud_provider_continues_with_azure(tmp_path):
     assert "its own option" in out and "Invalid provider" not in out
     assert KEY not in out                                     # the key prompt does not echo
     assert read_env(tmp_path) == {"AZURE_RESOURCE_NAME": "my-kimi-resource", "AZURE_MODEL": "kimi",
-                                  "AZURE_API_KEY": KEY}
+                                  "AZURE_API_KEY": KEY, "AZURE_BASE_URL": SVC}
 
 
 def test_choice_4_asks_again_for_an_unknown_endpoint(tmp_path):
     code, out, left = run_form(tmp_path, ["4", "https://llm.example.com/v1", "my-res", "bad name", "gpt-5", KEY])
     assert code == 0, out
     assert left == []
-    assert "Not an Azure AI Foundry" in out and "Letters, digits" in out
+    assert "Not accepted: paste any address the portal shows" in out and "Letters, digits" in out
     assert read_env(tmp_path)["AZURE_RESOURCE_NAME"] == "my-res"
 
 
@@ -182,7 +187,7 @@ def test_installer_env_gives_the_native_azure_provider(tmp_path):
     raw = (tmp_path / "cfg" / "opencode.json").read_text()
     assert KEY not in raw
     cfg = json.loads(raw)
-    assert cfg["provider"] == {"azure": {"options": {"resourceName": "my-kimi-resource",
+    assert cfg["provider"] == {"azure": {"options": {"baseURL": SVC,
                                                      "apiKey": "{env:AZURE_API_KEY}"},
                                          "models": {"kimi": {"name": "kimi"}}}}
     assert cfg["model"] == "azure/kimi"
@@ -193,3 +198,67 @@ def test_existing_azure_config_is_kept_on_reinstall():
     """A complete Azure .opencode.env skips the form on re-install, like the other modes."""
     block = _between(INSTALL, "SKIP_PROVIDER_FORM=false", 'if [ "${SKIP_PROVIDER_FORM}" = true ]; then')
     assert 'AZURE_RESOURCE_NAME:-}" ] && [ -n "${AZURE_MODEL:-}" ] && [ -n "${AZURE_API_KEY:-}"' in block
+
+
+# Every address the Azure / Foundry portals show, typed as it is: the installer keeps its host only.
+COG = "https://my-kimi-resource.cognitiveservices.azure.com/openai/v1"
+PORTAL_FORMS = [
+    (PROJECT_ENDPOINT, SVC),
+    ("https://my-kimi-resource.services.ai.azure.com/api/projects/x", SVC),
+    ("https://my-kimi-resource.services.ai.azure.com/openai/deployments/Kimi-K2-Thinking/chat/completions?api-version=2024-10-21", SVC),
+    ("https://my-kimi-resource.services.ai.azure.com/models/chat/completions?api-version=2024-05-01-preview", SVC),
+    ("https://my-kimi-resource.services.ai.azure.com/openai/v1/responses", SVC),
+    ("https://MY-KIMI-RESOURCE.services.ai.azure.com", SVC),
+    ("https://my-kimi-resource.services.ai.azure.com:443/models", SVC),
+    ("my-kimi-resource.services.ai.azure.com", SVC),
+    ("MY-KIMI-RESOURCE.SERVICES.AI.AZURE.COM/", SVC),
+    ("https://my-kimi-resource.cognitiveservices.azure.com/", COG),
+    ("my-kimi-resource.cognitiveservices.azure.com:443/openai/v1/chat/completions", COG),
+    ("https://my-kimi-resource.openai.azure.com/openai/v1/", None),   # the resource name already gives this host
+    ("my-kimi-resource.openai.azure.com", None),
+    ("my-kimi-resource", None)]
+
+
+@pytest.mark.parametrize("endpoint,base", PORTAL_FORMS)
+def test_choice_4_keeps_the_host_typed(endpoint, base, tmp_path):
+    """Interactive option [4]: a services.ai / cognitiveservices endpoint is the host called; a name / openai host as
+    before."""
+    code, out, left = run_form(tmp_path, ["4", endpoint, "Kimi-K2-Thinking", KEY])
+    assert code == 0 and left == [], out
+    env = read_env(tmp_path)
+    assert env.get("AZURE_BASE_URL") == base
+    assert (base or "https://my-kimi-resource.openai.azure.com/openai/v1") in out
+
+
+SUMMARY = _between(INSTALL, "# Azure AI Foundry / Azure OpenAI: the endpoint actually called", "\nfi\n")
+
+
+@pytest.mark.parametrize("lines,called", [
+    ("AZURE_RESOURCE_NAME=my-kimi-resource\nAZURE_MODEL=k\nAZURE_BASE_URL=" + SVC, SVC),
+    ("AZURE_RESOURCE_NAME=my-kimi-resource\nAZURE_MODEL=k", "https://my-kimi-resource.openai.azure.com/openai/v1"),
+    ("OPENROUTER_PROVIDER=anthropic\nOPENCODE_MODEL=m", None)])
+def test_end_of_install_shows_the_host_called_and_the_firewall_rule(lines, called, tmp_path):
+    (tmp_path / ".opencode.env").write_text(lines + "\n")
+    s = tmp_path / "s.sh"
+    s.write_text("set -euo pipefail\nGREEN= YELLOW= RESET=\n" + f"SCRIPT_DIR='{tmp_path}'\nOPENCODE_ENV_FILE=.opencode.env\n"
+                 + HELPERS + "\n" + SUMMARY)
+    p = subprocess.run(["bash", str(s)], capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+    if called:
+        host = called.split("/")[2]
+        assert f"Azure endpoint called: {called}" in p.stdout and f"allow {host}:443" in p.stdout
+    else:
+        assert p.stdout == ""
+
+
+
+
+@pytest.mark.parametrize("endpoint,base", PORTAL_FORMS)
+def test_the_host_given_is_kept(endpoint, base, tmp_path):
+    f = tmp_path / ".opencode.env"
+    r = helper(f"_dm_write_azure_env '{f}' '{endpoint}' Kimi-K2-Thinking '{KEY}' true", tmp_path)
+    assert r.returncode == 0, r.stderr
+    env = dict(l.split("=", 1) for l in f.read_text().splitlines() if l and not l.startswith("#"))
+    assert env.get("AZURE_BASE_URL") == base
+    assert env["AZURE_RESOURCE_NAME"] == "my-kimi-resource" and env["AZURE_USE_COMPLETION_URLS"] == "true"
+    assert (base or "https://my-kimi-resource.openai.azure.com/openai/v1") in r.stdout
