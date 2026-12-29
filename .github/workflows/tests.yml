@@ -64,3 +64,6 @@ jobs:
 
       - name: Re-install asks before deleting user data
         run: bash tools/install-tests/test-reinstall-warning.sh
+
+      - name: darkmoon.sh azure endpoint (Azure host after deployment)
+        run: bash tools/install-tests/test-azure-endpoint.sh

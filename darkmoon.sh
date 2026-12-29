@@ -11,15 +11,170 @@ APP_BIN="opencode"
 # uses Compose-Spec features (e.g. the top-level `name:` key) that the legacy
 # Python `docker-compose` v1 rejects ("'name' does not match any of the regexes").
 # Only fall back to the legacy binary when the v2 plugin is genuinely unavailable.
-if docker compose version >/dev/null 2>&1; then
-  DC=(docker compose)
-elif command -v docker-compose >/dev/null 2>&1; then
-  DC=(docker-compose)
-else
-  echo "❌ Neither 'docker compose' (v2 plugin) nor 'docker-compose' (legacy) is available." >&2
-  echo "   Install the Docker Compose v2 plugin: https://docs.docker.com/compose/install/" >&2
-  exit 1
-fi
+_dm_detect_compose(){
+  if docker compose version >/dev/null 2>&1; then
+    DC=(docker compose)
+  elif command -v docker-compose >/dev/null 2>&1; then
+    DC=(docker-compose)
+  else
+    echo "❌ Neither 'docker compose' (v2 plugin) nor 'docker-compose' (legacy) is available." >&2
+    echo "   Install the Docker Compose v2 plugin: https://docs.docker.com/compose/install/" >&2
+    exit 1
+  fi
+}
+# `azure` reads and writes .opencode.env only; it looks for Docker Compose when it recreates the container
+[[ "${1:-}" == "azure" ]] || _dm_detect_compose
+
+# >>> azure-base-url (same block in conf/apply-settings.sh, install.sh and darkmoon.sh; mcp/tests/test_azure_base_url_rule.py checks it)
+# Host of the Azure AI Foundry / Azure OpenAI endpoint. From a resource name alone, @ai-sdk/azure only calls
+# <resource>.openai.azure.com; a Foundry resource serves the same v1 API (Responses, chat/completions, api-key header)
+# on <resource>.services.ai.azure.com and <resource>.cognitiveservices.azure.com, and a firewall may allow only one of
+# them. AZURE_BASE_URL keeps that host. Accepted: https://<resource>.<one of the three suffixes> with no path, /openai,
+# /openai/v1 or the project endpoint /api/projects/<project> (trailing slash and :443 tolerated), always printed as
+# https://<resource>.<suffix>/openai/v1. Anything else (http, another or look-alike host, user info, port, query,
+# other path, a non-ASCII or control character) prints nothing. LC_ALL=C: [a-z] means ASCII whatever the host locale.
+_dm_azure_base_url(){  # <url>
+  local LC_ALL=C v="${1:-}" h p r s re='^(/|/openai/?|/openai/v1/?|/api/projects/[A-Za-z0-9._-]+/?)?$'
+  v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in *[![:graph:]]*) return 0 ;; esac
+  case "$v" in [Hh][Tt][Tt][Pp][Ss]://*) v="${v#*://}" ;; *) return 0 ;; esac
+  h="${v%%/*}"; p="${v#"$h"}"
+  h="${h,,}"; h="${h%:443}"
+  r="${h%%.*}"; s="${h#"$r".}"
+  case "$s" in openai.azure.com|services.ai.azure.com|cognitiveservices.azure.com) ;; *) return 0 ;; esac
+  [[ "$r" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 0
+  [[ "$p" =~ $re ]] || return 0
+  printf 'https://%s.%s/openai/v1' "$r" "$s"
+}
+# The same from the host of any Azure endpoint URL, whatever its path (installer, local / custom URL).
+_dm_azure_host_base_url(){  # <url>
+  local LC_ALL=C v="${1:-}"
+  v="${v#"${v%%[![:space:]]*}"}"
+  case "$v" in [Hh][Tt][Tt][Pp][Ss]://*|[Hh][Tt][Tt][Pp]://*) v="${v#*://}" ;; *) return 0 ;; esac
+  _dm_azure_base_url "https://${v%%[/?#]*}"
+}
+# Endpoint the Azure provider calls with this .opencode.env, by the same rules as conf/apply-settings.sh (same name
+# checks, same host test for a local / custom URL): AZURE_BASE_URL when accepted, else <resource>.openai.azure.com, and
+# for a local / custom URL on Azure its own host when accepted, else <resource>.openai.azure.com. Nothing when no Azure
+# provider is configured. Needs _dm_env_get (install.sh, darkmoon.sh); not called by apply-settings.sh.
+_dm_azure_effective_url(){  # <.opencode.env>
+  local LC_ALL=C f="$1" b res model lu h r n='^[A-Za-z0-9][A-Za-z0-9._:-]*$'
+  b="$(_dm_azure_base_url "$(_dm_env_get "$f" AZURE_BASE_URL)")"
+  res="$(_dm_env_get "$f" AZURE_RESOURCE_NAME)"; model="$(_dm_env_get "$f" AZURE_MODEL)"
+  if [ -n "$model" ] && { [ -n "$b" ] || [ -n "$res" ]; }; then
+    [[ "$model" =~ $n ]] || return 0
+    if [ -n "$b" ]; then printf '%s' "$b"
+    elif [[ "$res" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then printf 'https://%s.openai.azure.com/openai/v1' "$res"; fi
+  elif [ "$(_dm_env_get "$f" OPENCODE_LOCAL_MODE)" = true ] && [ "$(_dm_env_get "$f" OPENCODE_LOCAL_AZURE_NATIVE)" != false ] && \
+       [[ "$(_dm_env_get "$f" OPENCODE_LOCAL_MODEL)" =~ $n ]]; then
+    lu="$(_dm_env_get "$f" OPENCODE_LOCAL_BASE_URL)"
+    h="${lu#*://}"; h="${h%%/*}"; h="${h%%:*}"; h="${h,,}"; r="${h%%.*}"
+    case "$h" in *.openai.azure.com|*.services.ai.azure.com|*.cognitiveservices.azure.com) ;; *) return 0 ;; esac
+    [[ "$r" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 0
+    lu="$(_dm_azure_host_base_url "$lu")"
+    printf '%s' "${b:-${lu:-https://${r}.openai.azure.com/openai/v1}}"
+  fi
+  return 0
+}
+# <<< azure-base-url
+# .opencode.env value without surrounding blanks, quotes or CR (last line wins); used by _dm_azure_effective_url
+_dm_env_get(){  # <file> <key>
+  local v
+  v="$(grep -E "^[[:space:]]*$2[[:space:]]*=" "$1" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r' || true)"
+  v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in \"*\") v="${v#\"}"; v="${v%\"}" ;; \'*\') v="${v#\'}"; v="${v%\'}" ;; esac
+  printf '%s' "$v"
+}
+_dm_env_write(){  # <file> <key> [value]: replaces the key's lines by key=value (appended when absent); no value = removed
+  local f="$1" k="$2" set=0 tmp
+  [ $# -ge 3 ] && set=1
+  [ -f "$f" ] || { [ $set -eq 1 ] || return 0; : > "$f" || return 1; }
+  tmp="$(mktemp "${f}.XXXXXX")" || return 1
+  if ! K="$k" V="${3:-}" S="$set" awk 'BEGIN{k=ENVIRON["K"]; line=k "=" ENVIRON["V"]; s=ENVIRON["S"]; done=0}
+      { t=$0; sub(/^[ \t]+/, "", t) }
+      index(t, k "=") == 1 || index(t, k " =") == 1 { if (s == 1 && !done) { print line; done=1 }; next }
+      { print }
+      END { if (s == 1 && !done) print line }' "$f" > "$tmp"; then rm -f "$tmp"; return 1; fi
+  # written in place: the file keeps its owner and mode (chmod 600 is applied by the caller for secrets)
+  cat "$tmp" > "$f" || { rm -f "$tmp"; return 1; }
+  rm -f "$tmp"
+}
+
+# ------------------------------------------------------------
+# darkmoon.sh azure [status] | azure endpoint <url>|--reset [--no-restart]
+# The Azure host the agent calls (AZURE_BASE_URL in ./.opencode.env), same rules and messages as Darkmoon Pro.
+# ------------------------------------------------------------
+dm_azure_usage(){ cat <<EOF2
+usage: ./darkmoon.sh azure [status]
+       ./darkmoon.sh azure endpoint <url> [--no-restart]
+       ./darkmoon.sh azure endpoint --reset [--no-restart]
+
+  <url>    the Azure host the agent must call, as the Azure portal shows it:
+           https://<resource>.services.ai.azure.com (or .openai.azure.com, .cognitiveservices.azure.com),
+           optionally followed by /openai, /openai/v1 or the project path /api/projects/<project>
+  --reset  remove AZURE_BASE_URL: back to the host the resource name gives (https://<resource>.openai.azure.com),
+           or to the host of the local / custom URL when the provider comes from one
+  Written to AZURE_BASE_URL in .opencode.env, then the opencode container is recreated.
+EOF2
+}
+dm_azure(){
+  local sub="${1:-status}" f="$(pwd)/.opencode.env" eff cur new arg="" restart=1 a
+  [ $# -gt 0 ] && shift
+  case "$sub" in
+    status)
+      [ $# -eq 0 ] || { dm_azure_usage >&2; return 2; }
+      [ -f "$f" ] || { echo "✗ .opencode.env missing in $(pwd): run ./install.sh first" >&2; return 1; }
+      eff="$(_dm_azure_effective_url "$f")"
+      if [ -z "$eff" ]; then echo "• no Azure AI Foundry / Azure OpenAI provider in .opencode.env"; return 0; fi
+      a="$(_dm_env_get "$f" AZURE_MODEL)"; [ -n "$a" ] || a="$(_dm_env_get "$f" OPENCODE_LOCAL_MODEL)"
+      echo "Azure AI Foundry / Azure OpenAI"
+      echo "  • deployment: ${a}"
+      if [ "$(_dm_env_get "$f" AZURE_USE_COMPLETION_URLS)" = true ]; then echo "  • API: chat/completions"; else echo "  • API: responses"; fi
+      echo "  • endpoint called: ${eff}"
+      cur="$(_dm_env_get "$f" AZURE_BASE_URL)"
+      if [ -n "$cur" ] && [ -z "$(_dm_azure_base_url "$cur")" ]; then
+        echo "  ⚠ AZURE_BASE_URL in .opencode.env is not an accepted Azure endpoint: ignored (fix it: ./darkmoon.sh azure endpoint <url>)"
+      fi
+      return 0 ;;
+    endpoint)
+      for a in "$@"; do
+        case "$a" in --no-restart) restart=0 ;; *) [ -z "$arg" ] || { dm_azure_usage >&2; return 2; }; arg="$a" ;; esac
+      done
+      [ -n "$arg" ] || { dm_azure_usage >&2; return 2; }
+      if [ "$arg" = --reset ]; then new=""
+      else
+        new="$(_dm_azure_base_url "$arg")"
+        if [ -z "$new" ]; then
+          echo "✗ not an accepted Azure endpoint: '${arg//[^[:print:]]/?}'" >&2
+          echo "  expected https://<resource>.services.ai.azure.com (or .openai.azure.com, .cognitiveservices.azure.com), optionally followed by /openai, /openai/v1 or /api/projects/<project>" >&2
+          return 2
+        fi
+      fi
+      [ -f "$f" ] || { echo "✗ .opencode.env missing in $(pwd): run ./install.sh first" >&2; return 1; }
+      [ -n "$(_dm_azure_effective_url "$f")" ] || { echo "✗ no Azure AI Foundry / Azure OpenAI provider in .opencode.env (configure it first: ./install.sh, option 4)" >&2; return 1; }
+      cur="$(_dm_env_get "$f" AZURE_BASE_URL)"
+      if [ "$cur" = "$new" ]; then echo "✔ nothing to change: the agent calls $(_dm_azure_effective_url "$f")"; return 0; fi
+      # another resource than the configured one receives the API key of .opencode.env: say it
+      a="$(_dm_env_get "$f" AZURE_RESOURCE_NAME)"; [ -n "$a" ] || { a="$(_dm_azure_effective_url "$f")"; a="${a#https://}"; a="${a%%.*}"; }
+      eff="${new#https://}"; eff="${eff%%.*}"
+      if [ -n "$new" ] && [ -n "$a" ] && [ "$eff" != "$(printf '%s' "$a" | LC_ALL=C tr 'A-Z' 'a-z')" ]; then
+        echo "⚠ the Azure resource changes: ${a} -> ${eff} (the API key of .opencode.env is sent to that resource: check it is yours)" >&2
+      fi
+      if [ -n "$new" ]; then _dm_env_write "$f" AZURE_BASE_URL "$new" || { echo "✗ could not write $f" >&2; return 1; }
+      else _dm_env_write "$f" AZURE_BASE_URL || { echo "✗ could not write $f" >&2; return 1; }; fi
+      chmod 600 "$f" 2>/dev/null || true
+      echo "✔ AZURE_BASE_URL ${new:-removed}: the agent calls $(_dm_azure_effective_url "$f")"
+      if [ $restart -eq 1 ]; then
+        # .opencode.env is an env_file of the opencode service: recreating it applies the new value
+        _dm_detect_compose
+        "${DC[@]}" up -d --no-deps --force-recreate "$SERVICE" || { echo "✗ the opencode container could not be recreated" >&2; return 1; }
+        echo "✔ opencode recreated"
+      else echo "→ applied when the opencode container is next recreated (docker compose up -d --force-recreate opencode)"; fi ;;
+    -h|--help|help) dm_azure_usage ;;
+    *) dm_azure_usage >&2; return 2 ;;
+  esac
+}
+if [[ "${1:-}" == "azure" ]]; then shift; dm_azure "$@"; exit $?; fi
 
 # ------------------------------------------------------------
 # TTY detection (pipe-safe)
