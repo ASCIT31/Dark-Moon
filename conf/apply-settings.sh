@@ -228,6 +228,22 @@ mkdir -p "$OPENCODE_CONFIG_DIR" "$OPENCODE_AUTH_DIR"
 # Write opencode.json (ALWAYS)
 #######################################
 
+# JSON string escaping for values written into opencode.json (provider id / name, base URL, model ids): a quote, a
+# backslash or a control character in .opencode.env must not break the file or add keys. Plain values are unchanged,
+# so opencode.json stays byte-identical for every normal configuration.
+_json_esc(){  # <value> -> the value as the inside of a JSON string
+  local s="${1-}"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"
+  s="${s//$'\t'/\\t}"; s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"
+  printf '%s' "$s" | LC_ALL=C tr -d '\000-\037\177'
+}
+J_FINAL_MODEL="$(_json_esc "${FINAL_MODEL}")"
+J_LOCAL_ID="$(_json_esc "${OPENCODE_LOCAL_PROVIDER_ID:-}")"
+J_LOCAL_NAME="$(_json_esc "${OPENCODE_LOCAL_PROVIDER_NAME:-}")"
+J_LOCAL_URL="$(_json_esc "${OPENCODE_LOCAL_BASE_URL:-}")"
+J_LOCAL_MODEL="$(_json_esc "${OPENCODE_LOCAL_MODEL:-}")"
+J_ANTHROPIC_MODEL="$(_json_esc "${ANTHROPIC_MODEL:-}")"
+
 # Build optional provider block.
 # - azure mode  : configures opencode's built-in "azure" provider (no npm to resolve).
 # - local mode  : declares a full OpenAI-compatible provider.
@@ -274,15 +290,15 @@ elif [ "$USE_LOCAL" = true ]; then
 ,
 
   "provider": {
-    "${OPENCODE_LOCAL_PROVIDER_ID}": {
+    "${J_LOCAL_ID}": {
       "npm": "${OPENCODE_LOCAL_NPM}",
-      "name": "${OPENCODE_LOCAL_PROVIDER_NAME}",
+      "name": "${J_LOCAL_NAME}",
       "options": {
-        "baseURL": "${OPENCODE_LOCAL_BASE_URL}"${LOCAL_API_KEY_OPTION}
+        "baseURL": "${J_LOCAL_URL}"${LOCAL_API_KEY_OPTION}
       },
       "models": {
-        "${OPENCODE_LOCAL_MODEL}": {
-          "name": "${OPENCODE_LOCAL_MODEL}"
+        "${J_LOCAL_MODEL}": {
+          "name": "${J_LOCAL_MODEL}"
         }
       }
     }
@@ -296,8 +312,8 @@ elif [ "$USE_ANTHROPIC" = true ]; then
   "provider": {
     "anthropic": {
       "models": {
-        "${ANTHROPIC_MODEL}": {
-          "name": "${ANTHROPIC_MODEL}"
+        "${J_ANTHROPIC_MODEL}": {
+          "name": "${J_ANTHROPIC_MODEL}"
         }
       }
     }
@@ -351,8 +367,8 @@ cat > "$OPENCODE_CONFIG_FILE" <<EOF
 {
   "\$schema": "https://opencode.ai/config.json"${PROVIDER_BLOCK},
 
-  "model": "$FINAL_MODEL",
-  "small_model": "$FINAL_MODEL",
+  "model": "$J_FINAL_MODEL",
+  "small_model": "$J_FINAL_MODEL",
   "default_agent": "pentest",
 
   "mcp": {
@@ -394,243 +410,243 @@ cat > "$OPENCODE_CONFIG_FILE" <<EOF
 
   "agent": {
     "pentest": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "primary"
     },
 
     "aws": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "azure": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "entra-id": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "gcp": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "github": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "gitlab": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "jenkins": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "terraform": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "ansible": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "docker": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "container-registry": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "hashicorp-vault": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "sql-databases": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "messaging-cache": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
     "firmware": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "sso-idp": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "gitops": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "observability": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "storage": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "edge-proxy": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "vpn-remote-access": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "firewall-network": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "email-infrastructure": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "backup": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "pki-adcs": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "nosql-databases": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "container-platform": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "hypervisor": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "business-platforms": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "mobile": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "mdm": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "active-directory": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "aspnet": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "python-flask": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "graphql": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "llm": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "golang": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "headless-browser": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "kubernetes": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "nest": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "php": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "ruby-on-rails": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "springboot": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "nodejs": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "wordpress": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "prestashop": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "moodle": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "magento": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "joomla": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     },
 
     "drupal": {
-      "model": "$FINAL_MODEL",
+      "model": "$J_FINAL_MODEL",
       "mode": "subagent"
     }
   }
