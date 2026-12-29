@@ -189,7 +189,7 @@ how to put `./workflows` back for the previous image: [Updating, resuming a sess
 | 🔒 **Privacy Gateway** | Reversible local tokenization turns real IPs, hosts, URLs and credentials into deterministic placeholders, rehydrated only locally at the moment a tool runs. |
 | 🏠 **Local model** | Run the whole assessment on a local LLM (Ollama, llama.cpp) so your infrastructure values stay on your own perimeter. |
 | 🧾 **Evidence, not scores** | Every finding ships with the exact command and raw output; the Pro retest re-runs the exploit to confirm a fix. |
-| 🛡️ **Controlled execution** | The AI does not run commands itself: every action goes through a logged MCP interface. Effective isolation depends on the deployment (the default compose file grants host privileges, see below). |
+| 🛡️ **Controlled execution** | The AI does not run commands itself: every action goes through a logged MCP interface. Effective isolation depends on the deployment (host networking for scans, see below). |
 | 🤖 **Pentests your AI too** | A dedicated LLM agent probes AI/LLM inference endpoints for the OWASP LLM Top 10 with garak-backed probes. |
 | ♾️ **CI/CD native** | Trigger a pentest in the pipeline and get findings back as artifacts. |
 | 🔌 **MCP** | Orchestrate 140+ offensive tools over MCP. |
@@ -491,7 +491,7 @@ sequenceDiagram
   O-->>U: Summary / result
 ```
 
-The AI reasons and plans. The MCP controls what can be executed. The Toolbox runs isolated tools inside Docker. The model does not run commands itself; the effective isolation depends on the deployment configuration and the privileges it grants. The default `docker-compose.yml` mounts the host Docker socket and uses host networking, which an independent analysis ([arXiv 2606.24496](https://arxiv.org/abs/2606.24496)) shows can let a command reach the host: run Darkmoon on a dedicated machine or VM.
+The AI reasons and plans. The MCP controls what can be executed. The Toolbox runs isolated tools inside Docker. The model does not run commands itself; the effective isolation depends on the deployment configuration and the privileges it grants. Since this release the toolbox container, where agent commands run, no longer receives the host Docker socket or your kubeconfig ([arXiv 2606.24496](https://arxiv.org/abs/2606.24496) showed the socket let a command reach the host); the kubeconfig is opt-in with `docker-compose.kube.yml`. The MCP service keeps the socket to reach the toolbox, and the toolbox still uses host networking for scanning: run Darkmoon on a dedicated machine or VM.
 
 > **Note:** For the full architecture breakdown (deployment diagrams, network flows, security boundaries), see [Full Documentation, Architecture](docs/full.md#iv-architecture).
 

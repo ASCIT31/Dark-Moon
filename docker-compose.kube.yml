@@ -1,0 +1,14 @@
+# Kubeconfig overlay for the Darkmoon toolbox (opt-in).
+#
+# Mounts ~/.kube read-only into the toolbox so the kubernetes and container-platform
+# agents can test the clusters your kubeconfig reaches. Kept out of
+# docker-compose.yml on purpose: every command the agents run in the toolbox could
+# read these credentials, so only add it for a campaign that targets those clusters,
+# ideally with a kubeconfig limited to them.
+#
+# install.sh adds it when DARKMOON_KUBECONFIG=1 is set. Manual use:
+#   docker compose -f docker-compose.yml -f docker-compose.kube.yml up -d
+services:
+  darkmoon:
+    volumes:
+      - ~/.kube:/root/.kube:ro

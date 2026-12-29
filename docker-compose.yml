@@ -18,9 +18,11 @@ services:
     ports:
       - "9222:9222"
 
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ~/.kube:/root/.kube:ro
+    # No host Docker socket and no kubeconfig in the toolbox by default: commands the
+    # agents run here must not be able to drive the host's Docker daemon (a mounted
+    # socket is root on the host, see arXiv 2606.24496). The MCP server reaches this
+    # container from the opencode service. To let the kubernetes agents use your
+    # kubeconfig, add docker-compose.kube.yml (see that file).
 
     cap_add:
       - NET_RAW
