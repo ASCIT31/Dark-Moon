@@ -836,7 +836,7 @@ ANTHROPIC_API_KEY=sk-...
 | `AZURE_RESOURCE_NAME`       | Azure resource name (the first label of the endpoint host)            |
 | `AZURE_API_KEY`             | Resource key, read from the environment (never written to `opencode.json`) |
 | `AZURE_MODEL`               | Deployment name                                                       |
-| `AZURE_BASE_URL`            | Optional host called instead of `<resource>.openai.azure.com` (same v1 API on `.services.ai.azure.com` / `.cognitiveservices.azure.com`). Accepted: `https://<resource>.<suffix>` with no path, `/openai`, `/openai/v1` or `/api/projects/<project>`; used as `https://<resource>.<suffix>/openai/v1`. Anything else is ignored with a warning |
+| `AZURE_BASE_URL`            | Optional host called instead of `<resource>.openai.azure.com` (same v1 API on `.services.ai.azure.com` / `.cognitiveservices.azure.com`). Any address the Azure / Foundry portal shows is accepted and only its host is kept: project endpoint `/api/projects/<project>`, full Target URI (`/openai/deployments/<d>/chat/completions?api-version=…`, `/models/chat/completions?…`, `/openai/v1/responses`), trailing slash, `:443`, capitals, the host alone without `https://`; a resource name alone gives `<resource>.openai.azure.com`. Stored and used as `https://<resource>.<suffix>/openai/v1`. Refused, only to protect the key: a host other than `<resource>.(openai\|services.ai\|cognitiveservices).azure.com` (look-alikes included), `http://`, a user name in the URL, a port other than 443, a non-ASCII or control character (ignored with a warning) |
 | `AZURE_USE_COMPLETION_URLS` | `true` = `chat/completions` instead of the Responses API              |
 
 A local / custom URL on `*.openai.azure.com`, `*.services.ai.azure.com` or `*.cognitiveservices.azure.com` is switched to the native Azure mode automatically (the generic OpenAI-compatible adapter sends `max_tokens`, which OpenAI reasoning deployments reject with `Use 'max_completion_tokens' instead`). Never hand-edit or bind-mount the generated `opencode.json`: it is rewritten at every start.
@@ -860,12 +860,14 @@ A local / custom URL on `*.openai.azure.com`, `*.services.ai.azure.com` or `*.co
   no `api-version`). An Azure custom URL keeps its own host too. To change the host of an existing installation:
 
   ```bash
-  ./darkmoon.sh azure endpoint https://<resource>.services.ai.azure.com/api/projects/<project>
+  ./darkmoon.sh azure endpoint https://<resource>.services.ai.azure.com/api/projects/<project>   # any portal address, or the host alone
+  ./darkmoon.sh azure endpoint <resource> services.ai   # the resource name and the host suffix
   ./darkmoon.sh azure                    # deployment, API and endpoint called
   ./darkmoon.sh azure endpoint --reset   # removes AZURE_BASE_URL: back to <resource>.openai.azure.com (or to the host of an Azure custom URL)
   ```
 
-  It validates the URL (https, Azure resource host, path none / `/openai` / `/openai/v1` / project path), writes
+  It keeps the host of any portal address (refused only: a non-Azure host, `http://`, a user name, another port,
+  non-ASCII; the message says what to paste), writes
   `.opencode.env` and recreates the `opencode` container; the same value again changes nothing. Without the variable
   the generated configuration is unchanged.
 - **Apply a change** to `.opencode.env` with `docker compose up -d` (the `opencode` container is recreated with the new

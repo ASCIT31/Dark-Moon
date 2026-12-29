@@ -19,6 +19,9 @@ SCRIPT = REPO / "conf" / "apply-settings.sh"
 KEY = "k-secret-value-never-written"
 
 
+SVC_BASE = "https://my-kimi-resource.services.ai.azure.com/openai/v1"
+
+
 @pytest.fixture
 def run_settings(tmp_path):
     script = SCRIPT.read_text().replace("/root/.config/opencode", str(tmp_path / "cfg")) \
@@ -183,16 +186,27 @@ def test_base_url_wins_over_a_local_azure_url(run_settings):
     "https://a.b.services.ai.azure.com/openai/v1", "https://services.ai.azure.com/openai/v1",
     "https://user@my-kimi-resource.services.ai.azure.com/openai/v1",           # user info
     "https://my-kimi-resource.services.ai.azure.com:8443/openai/v1",           # port
-    "https://my-kimi-resource.services.ai.azure.com/openai/v1?x=1",            # query
-    "https://my-kimi-resource.services.ai.azure.com/models",                   # other path
-    "https://my-kimi-resource.services.ai.azure.com/openai/v1/../../x",
-    'https://my-kimi-resource.services.ai.azure.com/openai","apiKey":"x',     # JSON injection
-    "https://my-kimi-resource.services.ai.azure.com/openai/v1\nAZURE_MODEL=x",
-    "my-kimi-resource"])
+    "https://my-kimi-resource.services.ai.azure.com/openai/v1\nAZURE_MODEL=x",  # control character
+    "https://r\u00e9serv\u00e9.services.ai.azure.com"])                          # non-ASCII
 def test_refused_base_url_falls_back_to_the_resource_name(run_settings, value):
     cfg, out = run_settings(**azure(AZURE_BASE_URL=value))
     assert_azure(cfg, "my-kimi-resource", "Kimi-K2-Thinking", "AZURE_API_KEY")   # exactly as without the variable
     assert "AZURE_BASE_URL is not an accepted Azure endpoint" in out
+
+
+@pytest.mark.parametrize("value,base", [
+    ("https://my-kimi-resource.services.ai.azure.com/openai/deployments/Kimi-K2-Thinking/chat/completions?api-version=2024-10-21", SVC_BASE),
+    ("https://my-kimi-resource.services.ai.azure.com/models/chat/completions?api-version=2024-05-01-preview", SVC_BASE),
+    ("https://my-kimi-resource.services.ai.azure.com/openai/v1/responses", SVC_BASE),
+    ("my-kimi-resource.services.ai.azure.com", SVC_BASE),
+    ("MY-KIMI-RESOURCE.SERVICES.AI.AZURE.COM:443/", SVC_BASE),
+    ('https://my-kimi-resource.services.ai.azure.com/openai","apiKey":"x', SVC_BASE),   # path ignored: no JSON injection
+    ("my-kimi-resource", None)])                                                       # name alone: the default host
+def test_tolerant_base_url_keeps_the_host_only(run_settings, value, base):
+    """Any address the portal shows (Target URI, host alone, capitals, :443) keeps its host only."""
+    cfg, out = run_settings(**azure(AZURE_BASE_URL=value))
+    assert_azure(cfg, "my-kimi-resource", "Kimi-K2-Thinking", "AZURE_API_KEY", base_url=base)
+    assert "not an accepted Azure endpoint" not in out
 
 
 @pytest.mark.parametrize("env", [azure(), azure(AZURE_USE_COMPLETION_URLS="true"),
@@ -203,3 +217,12 @@ def test_without_base_url_nothing_changes(run_settings, env):
     cfg_b, _ = run_settings(**env, AZURE_BASE_URL="")
     assert cfg_a == cfg_b
     assert "baseURL" not in cfg_a["provider"]["azure"]["options"]
+
+
+@pytest.mark.parametrize("url", ["https://attacker.openai.azure.com@my-foundry.services.ai.azure.com/openai/v1",
+                                 "https://evil.example?x=.openai.azure.com", "https://evil.example#.services.ai.azure.com"])
+def test_local_url_user_name_or_query_is_not_azure(run_settings, url):
+    """The host a client contacts decides: a user name, a query or a fragment never names the Azure resource."""
+    cfg, out = run_settings(**local(url))
+    assert "azure" not in cfg.get("provider", {})
+    assert "Azure resource endpoint" not in out

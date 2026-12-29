@@ -29,29 +29,40 @@ _dm_detect_compose(){
 # Host of the Azure AI Foundry / Azure OpenAI endpoint. From a resource name alone, @ai-sdk/azure only calls
 # <resource>.openai.azure.com; a Foundry resource serves the same v1 API (Responses, chat/completions, api-key header)
 # on <resource>.services.ai.azure.com and <resource>.cognitiveservices.azure.com, and a firewall may allow only one of
-# them. AZURE_BASE_URL keeps that host. Accepted: https://<resource>.<one of the three suffixes> with no path, /openai,
-# /openai/v1 or the project endpoint /api/projects/<project> (trailing slash and :443 tolerated), always printed as
-# https://<resource>.<suffix>/openai/v1. Anything else (http, another or look-alike host, user info, port, query,
-# other path, a non-ASCII or control character) prints nothing. LC_ALL=C: [a-z] means ASCII whatever the host locale.
-_dm_azure_base_url(){  # <url>
-  local LC_ALL=C v="${1:-}" h p r s re='^(/|/openai/?|/openai/v1/?|/api/projects/[A-Za-z0-9._-]+/?)?$'
+# them. AZURE_BASE_URL keeps that host. Tolerant: any address the Azure / Foundry portal shows is accepted (project
+# endpoint, full Target URI with its path and ?api-version, trailing slash, :443, capitals, bare host without https://)
+# and only its host is kept; a bare resource name gives today's default host, <resource>.openai.azure.com. Always
+# printed as https://<resource>.<suffix>/openai/v1. Refused (prints nothing) only what could send the key elsewhere or
+# in clear: a host that is not <resource>.(openai|services.ai|cognitiveservices).azure.com (look-alikes included),
+# http:// or another scheme, a user name in the URL, a port other than 443, a non-ASCII or control character.
+# LC_ALL=C: [a-z] means ASCII whatever the host locale.
+_dm_azure_base_url(){  # <endpoint URL, host or resource name>
+  local LC_ALL=C v="${1:-}" h r s bare=0
   v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
-  case "$v" in *[![:graph:]]*) return 0 ;; esac
-  case "$v" in [Hh][Tt][Tt][Pp][Ss]://*) v="${v#*://}" ;; *) return 0 ;; esac
-  h="${v%%/*}"; p="${v#"$h"}"
-  h="${h,,}"; h="${h%:443}"
+  [ -n "$v" ] || return 0
+  case "$v" in *[![:graph:]]*|*\\*) return 0 ;; esac
+  case "$v" in [Hh][Tt][Tt][Pp][Ss]://*) v="${v#*://}" ;; *://*) return 0 ;; *) bare=1 ;; esac
+  h="${v%%[/?#]*}"
+  [ "$h" = "$v" ] || bare=0
+  case "$h" in ""|*@*) return 0 ;; esac
+  h="${h,,}"; h="${h%:443}"; h="${h%.}"
+  case "$h" in *:*) return 0 ;; esac
+  # a resource name typed alone (no https://, no path): today's default host
+  case "$h" in *.*) ;; *) [ "$bare" = 1 ] && h="${h}.openai.azure.com" ;; esac
   r="${h%%.*}"; s="${h#"$r".}"
   case "$s" in openai.azure.com|services.ai.azure.com|cognitiveservices.azure.com) ;; *) return 0 ;; esac
-  [[ "$r" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 0
-  [[ "$p" =~ $re ]] || return 0
+  [[ "$r" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || return 0
   printf 'https://%s.%s/openai/v1' "$r" "$s"
 }
-# The same from the host of any Azure endpoint URL, whatever its path (installer, local / custom URL).
+# The same from a local / custom URL (OPENCODE_LOCAL_BASE_URL): http:// or https://, a real host (never a bare name,
+# so http://localhost:11434 stays a local server).
 _dm_azure_host_base_url(){  # <url>
   local LC_ALL=C v="${1:-}"
   v="${v#"${v%%[![:space:]]*}"}"
   case "$v" in [Hh][Tt][Tt][Pp][Ss]://*|[Hh][Tt][Tt][Pp]://*) v="${v#*://}" ;; *) return 0 ;; esac
-  _dm_azure_base_url "https://${v%%[/?#]*}"
+  v="${v%%[/?#]*}"
+  case "$v" in *.*) _dm_azure_base_url "https://${v}" ;; esac
+  return 0
 }
 # Endpoint the Azure provider calls with this .opencode.env, by the same rules as conf/apply-settings.sh (same name
 # checks, same host test for a local / custom URL): AZURE_BASE_URL when accepted, else <resource>.openai.azure.com, and
@@ -68,9 +79,10 @@ _dm_azure_effective_url(){  # <.opencode.env>
   elif [ "$(_dm_env_get "$f" OPENCODE_LOCAL_MODE)" = true ] && [ "$(_dm_env_get "$f" OPENCODE_LOCAL_AZURE_NATIVE)" != false ] && \
        [[ "$(_dm_env_get "$f" OPENCODE_LOCAL_MODEL)" =~ $n ]]; then
     lu="$(_dm_env_get "$f" OPENCODE_LOCAL_BASE_URL)"
-    h="${lu#*://}"; h="${h%%/*}"; h="${h%%:*}"; h="${h,,}"; r="${h%%.*}"
+    h="${lu#*://}"; h="${h%%[/?#]*}"; case "$h" in *@*) return 0 ;; esac
+    h="${h%%:*}"; h="${h,,}"; r="${h%%.*}"
     case "$h" in *.openai.azure.com|*.services.ai.azure.com|*.cognitiveservices.azure.com) ;; *) return 0 ;; esac
-    [[ "$r" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 0
+    [[ "$r" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || return 0
     lu="$(_dm_azure_host_base_url "$lu")"
     printf '%s' "${b:-${lu:-https://${r}.openai.azure.com/openai/v1}}"
   fi
@@ -107,11 +119,13 @@ _dm_env_write(){  # <file> <key> [value]: replaces the key's lines by key=value 
 dm_azure_usage(){ cat <<EOF2
 usage: ./darkmoon.sh azure [status]
        ./darkmoon.sh azure endpoint <url> [--no-restart]
+       ./darkmoon.sh azure endpoint <resource> services.ai|cognitiveservices|openai [--no-restart]
        ./darkmoon.sh azure endpoint --reset [--no-restart]
 
-  <url>    the Azure host the agent must call, as the Azure portal shows it:
-           https://<resource>.services.ai.azure.com (or .openai.azure.com, .cognitiveservices.azure.com),
-           optionally followed by /openai, /openai/v1 or the project path /api/projects/<project>
+  <url>    any address the Azure / Foundry portal shows: project endpoint, Target URI, host alone
+           (https://<resource>.services.ai.azure.com/api/projects/<project>, <resource>.services.ai.azure.com...);
+           only its host is kept (.services.ai.azure.com, .openai.azure.com or .cognitiveservices.azure.com)
+  <resource> services.ai   the resource name and the host suffix to call (the name alone: .openai.azure.com)
   --reset  remove AZURE_BASE_URL: back to the host the resource name gives (https://<resource>.openai.azure.com),
            or to the host of the local / custom URL when the provider comes from one
   Written to AZURE_BASE_URL in .opencode.env, then the opencode container is recreated.
@@ -137,22 +151,36 @@ dm_azure(){
       fi
       return 0 ;;
     endpoint)
+      local sfx="" npos=0
       for a in "$@"; do
-        case "$a" in --no-restart) restart=0 ;; *) [ -z "$arg" ] || { dm_azure_usage >&2; return 2; }; arg="$a" ;; esac
+        case "$a" in
+          --no-restart) restart=0 ;;
+          *) npos=$((npos + 1)); case $npos in 1) arg="$a" ;; 2) sfx="$a" ;; *) dm_azure_usage >&2; return 2 ;; esac ;;
+        esac
       done
       [ -n "$arg" ] || { dm_azure_usage >&2; return 2; }
+      if [ $npos -ge 2 ]; then
+        # <resource> <suffix>: services.ai, cognitiveservices or openai (.azure.com and a leading dot tolerated)
+        sfx="$(printf '%s' "$sfx" | LC_ALL=C tr 'A-Z' 'a-z')"; sfx="${sfx#.}"; sfx="${sfx%.azure.com}"
+        case "$sfx" in services.ai|cognitiveservices|openai) ;; *) dm_azure_usage >&2; return 2 ;; esac
+        case "$arg" in --reset|*[./:@]*) dm_azure_usage >&2; return 2 ;; esac
+        arg="${arg}.${sfx}.azure.com"
+      fi
       if [ "$arg" = --reset ]; then new=""
       else
         new="$(_dm_azure_base_url "$arg")"
         if [ -z "$new" ]; then
           echo "✗ not an accepted Azure endpoint: '${arg//[^[:print:]]/?}'" >&2
-          echo "  expected https://<resource>.services.ai.azure.com (or .openai.azure.com, .cognitiveservices.azure.com), optionally followed by /openai, /openai/v1 or /api/projects/<project>" >&2
+          echo "  paste any address the Azure portal shows, e.g. ./darkmoon.sh azure endpoint https://my-resource.services.ai.azure.com/api/projects/my-project" >&2
+          echo "  (or my-resource.services.ai.azure.com, or: ./darkmoon.sh azure endpoint my-resource services.ai)" >&2
+          echo "  refused: http://, a host other than <resource>.services.ai.azure.com / .openai.azure.com / .cognitiveservices.azure.com, a user name in the URL, a port other than 443" >&2
           return 2
         fi
       fi
       [ -f "$f" ] || { echo "✗ .opencode.env missing in $(pwd): run ./install.sh first" >&2; return 1; }
       [ -n "$(_dm_azure_effective_url "$f")" ] || { echo "✗ no Azure AI Foundry / Azure OpenAI provider in .opencode.env (configure it first: ./install.sh, option 4)" >&2; return 1; }
       cur="$(_dm_env_get "$f" AZURE_BASE_URL)"
+      [ -z "$(_dm_azure_base_url "$cur")" ] || cur="$(_dm_azure_base_url "$cur")"
       if [ "$cur" = "$new" ]; then echo "✔ nothing to change: the agent calls $(_dm_azure_effective_url "$f")"; return 0; fi
       # another resource than the configured one receives the API key of .opencode.env: say it
       a="$(_dm_env_get "$f" AZURE_RESOURCE_NAME)"; [ -n "$a" ] || { a="$(_dm_azure_effective_url "$f")"; a="${a#https://}"; a="${a%%.*}"; }
@@ -163,6 +191,8 @@ dm_azure(){
       if [ -n "$new" ]; then _dm_env_write "$f" AZURE_BASE_URL "$new" || { echo "✗ could not write $f" >&2; return 1; }
       else _dm_env_write "$f" AZURE_BASE_URL || { echo "✗ could not write $f" >&2; return 1; }; fi
       chmod 600 "$f" 2>/dev/null || true
+      case "$new" in *.openai.azure.com/*) [ -n "$sfx" ] || case "$arg" in *.*) ;; *)
+        echo "→ a resource name alone gives <resource>.openai.azure.com; another host: ./darkmoon.sh azure endpoint ${arg} services.ai" ;; esac ;; esac
       echo "✔ AZURE_BASE_URL ${new:-removed}: the agent calls $(_dm_azure_effective_url "$f")"
       if [ $restart -eq 1 ]; then
         # .opencode.env is an env_file of the opencode service: recreating it applies the new value
